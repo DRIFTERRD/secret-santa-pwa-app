@@ -1,0 +1,91 @@
+// End-to-end checks against a running dev server: node test/api.mjs http://localhost:8787
+import assert from 'node:assert/strict';
+const B = process.argv[2] || 'http://localhost:8787';
+async function call(method, path, body, token, expect = 200) {
+  const r = await fetch(B + '/api/' + path, { method, headers: { 'content-type': 'application/json', ...(token ? { authorization: 'Bearer ' + token } : {}) }, body: body ? JSON.stringify(body) : undefined });
+  const j = await r.json(); assert.equal(r.status, expect, `${method} ${path}: ${r.status} ${JSON.stringify(j).slice(0, 300)}`); return j;
+}
+const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Bucharest' }).format(new Date());
+async function make(n, name = 'Familia') {
+  const c = await call('POST', 'create', { group: { name, date: today, budget: 100 }, me: { name: 'Ana', pin: '1234' } });
+  const P = [c]; for (let i = 1; i < n; i++) P.push(await call('POST', 'join', { code: c.code, name: 'Om ' + i, pin: '1234' }));
+  return P;
+}
+const st = p => call('GET', 'state', null, p.token);
+async function pairs(P) { const m = new Map(); for (const p of P) { const s = await call('POST', 'reveal', {}, p.token); m.set(p.id, s.match.person.id); } return m; }
+const perm = (m, P) => { assert.equal(new Set(m.values()).size, P.length); for (const [a, b] of m) { assert.notEqual(a, b); assert.ok(P.some(p => p.id === b)); } };
+const T = {
+  async 'full round, secrecy, chat, guesses, finale, next year'() {
+    const P = await make(6), [a, b, c] = P;
+    await call('POST', 'admin/draw', {}, b.token, 403);
+    await call('POST', 'admin/exclusion', { a: a.id, b: b.id, on: true }, a.token);
+    await call('PUT', 'last-year', { id: c.id }, a.token);
+    const seen = JSON.stringify(await st(b)); assert.ok(!seen.includes('"lastYear":"')); assert.equal((await st(b)).exclusions, undefined);
+    assert.equal((await call('POST', 'admin/check', {}, a.token)).ok, true);
+    let s = await call('POST', 'admin/draw', {}, a.token); assert.deepEqual(s.match, { revealed: false }); assert.equal(s.finale, undefined);
+    await call('POST', 'admin/draw', {}, a.token, 409);
+    const m = await pairs(P); perm(m, P); assert.ok(![a.id, b.id, c.id].includes(m.get(a.id))); assert.notEqual(m.get(b.id), a.id);
+    // whoever has Ana writes to her; she must not learn who it is
+    const santa = P.find(p => m.get(p.id) === a.id);
+    await call('POST', 'message', { side: 'mine', text: 'Ce mărime porți?' }, santa.token);
+    s = await st(a); assert.equal(s.santa.unread, 1); assert.deepEqual(Object.keys(s.santa), ['unread']); assert.deepEqual(Object.keys(s.chat.santa[0]).sort(), ['at', 'id', 'mine', 'text']);
+    assert.equal(s.chat.santa[0].mine, false);
+    s = await call('POST', 'message', { side: 'santa', text: 'M' }, a.token); assert.equal(s.chat.santa[1].mine, true);
+    s = await call('POST', 'read', { side: 'santa' }, a.token); assert.equal(s.santa.unread, 0);
+    s = await st(santa); assert.equal(s.match.unread, 1); assert.equal(s.chat.mine.length, 2);
+    for (const p of P) if (p !== santa && p !== a) assert.ok(!JSON.stringify(await st(p)).includes('Ce mărime'));
+    // wish list is visible to the Santa only
+    await call('POST', 'wish', { title: 'Cana secretă', url: 'emag.ro/cana', price: 40, top: true }, a.token);
+    for (const p of P) assert.equal(JSON.stringify(await st(p)).includes('Cana secretă'), p === a || p === santa);
+    await call('POST', 'wish', { title: 'x', url: 'javascript:alert(1)' }, a.token).then(s => assert.ok(!s.me.wishes.some(w => /^javascript/i.test(w.url))), () => {});
+    await call('PUT', 'gift', { status: 'bought', note: 'nota mea', spent: 90 }, santa.token);
+    for (const p of P) assert.equal(JSON.stringify(await st(p)).includes('nota mea'), p === santa);
+    await call('PUT', 'guess', { id: santa.id }, a.token);
+    await call('POST', 'admin/finale', {}, b.token, 403);
+    s = await call('POST', 'admin/finale', {}, a.token); assert.equal(s.finale.length, 6); assert.ok(s.finale.find(x => x.toMe).right);
+    await call('POST', 'join', { code: a.code, name: 'Târziu', pin: '1111' }, null, 409);
+    s = await call('POST', 'admin/new-round', { date: today }, a.token); assert.equal(s.group.status, 'open'); assert.equal(s.group.round, 2); assert.equal(s.me.lastYear, m.get(a.id)); assert.equal(s.match, null);
+    await call('POST', 'admin/draw', {}, a.token); const m2 = await pairs(P); perm(m2, P); for (const [g, r] of m2) assert.notEqual(m.get(g), r);
+  },
+  async 'late joiner and drop-out change as little as possible'() {
+    const P = await make(5), a = P[0]; await call('POST', 'admin/draw', {}, a.token); const m = await pairs(P);
+    const late = await call('POST', 'join', { code: a.code, name: 'Întârziat', pin: '1234' }); assert.equal((await st(late)).match, null); assert.equal((await st(late)).members.at(-1).waiting, true);
+    await call('POST', 'admin/include', {}, a.token); const Q = [...P, late], m2 = await pairs(Q); perm(m2, Q); assert.equal(P.filter(p => m.get(p.id) !== m2.get(p.id)).length, 1);
+    await call('POST', 'admin/remove', { id: P[2].id }, a.token); await call('GET', 'state', null, P[2].token, 401);
+    const L = Q.filter(p => p !== P[2]), m3 = await pairs(L); perm(m3, L); assert.ok(L.filter(p => m2.get(p.id) !== m3.get(p.id)).length <= 2);
+    await call('POST', 'leave', {}, a.token, 409); await call('POST', 'admin/promote', { id: P[1].id }, a.token); await call('POST', 'leave', {}, a.token); perm(await pairs(L.slice(1)), L.slice(1));
+  },
+  async 'two draws at once give one result'() {
+    const P = await make(5); const r = await Promise.all([1, 2, 3].map(() => fetch(B + '/api/admin/draw', { method: 'POST', body: '{}', headers: { authorization: 'Bearer ' + P[0].token } }).then(r => r.status)));
+    assert.equal(r.filter(x => x === 200).length, 1, r.join()); perm(await pairs(P), P);
+  },
+  async 'impossible rules are refused and leave the group unchanged'() {
+    const P = await make(4), a = P[0]; for (const p of P.slice(1)) await call('POST', 'admin/exclusion', { a: a.id, b: p.id, on: true }, a.token);
+    assert.equal((await call('POST', 'admin/check', {}, a.token)).ok, false); await call('POST', 'admin/draw', {}, a.token, 409); assert.equal((await st(a)).group.status, 'open');
+    await call('POST', 'admin/exclusion', { a: a.id, b: P[1].id, on: false }, a.token); await call('POST', 'admin/draw', {}, a.token); const m = await pairs(P); perm(m, P); assert.equal(m.get(a.id), P[1].id);
+  },
+  async 'login, lock and PIN reset'() {
+    const [a, b] = await make(2);
+    await call('POST', 'join', { code: a.code, name: ' om  1', pin: '9999' }, null, 409);
+    await call('POST', 'login', { code: a.code.toLowerCase(), name: 'OM 1', pin: '1234' });
+    for (let i = 0; i < 5; i++) await call('POST', 'login', { code: a.code, name: 'Om 1', pin: '0000' }, null, 403);
+    await call('POST', 'login', { code: a.code, name: 'Om 1', pin: '1234' }, null, 429);
+    const { reset } = await call('POST', 'admin/reset', { id: b.id }, a.token); await call('POST', 'reset-pin', { code: a.code, name: 'Om 1', reset: 'AAAAAAAA', pin: '4321' }, null, 403);
+    const n = await call('POST', 'reset-pin', { code: a.code, name: 'Om 1', reset, pin: '4321' }); await call('GET', 'state', null, b.token, 401); await st(n);
+    await call('POST', 'reset-pin', { code: a.code, name: 'Om 1', reset, pin: '4321' }, null, 403); assert.ok((await st(a)).events[0].text.includes('PIN'));
+  },
+  async 'groups are isolated; delete works; photos; validation'() {
+    const [a] = await make(3, 'Unu'), [x, y] = await make(3, 'Doi');
+    await call('POST', 'admin/remove', { id: y.id }, a.token, 404); await call('POST', 'admin/exclusion', { a: x.id, b: y.id, on: true }, a.token, 404); await call('PUT', 'last-year', { id: x.id }, a.token, 409);
+    const photo = 'data:image/jpeg;base64,' + Buffer.from([255, 216, 255, 224, 1, 2, 3]).toString('base64');
+    let s = await call('POST', 'wish', { title: 'Poză', photo }, a.token), w = s.me.wishes[0]; let r = await fetch(B + '/p/' + w.photo); assert.equal(r.status, 200); assert.equal((await r.arrayBuffer()).byteLength, 7);
+    await call('PUT', 'wish/' + w.id, { title: 'furt' }, x.token, 404); await call('DELETE', 'wish/' + w.id, {}, x.token); assert.equal((await st(a)).me.wishes.length, 1);
+    await call('DELETE', 'wish/' + w.id, {}, a.token); assert.equal((await fetch(B + '/p/' + w.photo)).status, 404);
+    await call('POST', 'subscribe', { sub: { endpoint: 'https://evil.com/x', keys: {} } }, a.token, 400);
+    await call('POST', 'create', { group: { name: 'x', date: '2026-02-31' }, me: { name: 'a', pin: '1234' } }, null, 400); await call('POST', 'create', { group: { name: 'x', date: '2020-01-01' }, me: { name: 'a', pin: '1234' } }, null, 400);
+    await call('GET', 'constructor', null, a.token, 404); await call('POST', 'admin/draw', {}, null, 401);
+    await call('DELETE', 'admin/group', { confirm: 'greșit' }, a.token, 400); await call('DELETE', 'admin/group', { confirm: 'unu' }, a.token); await call('GET', 'state', null, a.token, 401); await st(x);
+  },
+};
+const res = await Promise.allSettled(Object.entries(T).map(async ([n, f]) => { try { await f(); console.log('ok  ', n); } catch (e) { console.log('FAIL', n, '\n', e.stack.slice(0, 900)); throw e; } }));
+process.exit(res.some(r => r.status === 'rejected') ? 1 : 0);
