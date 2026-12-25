@@ -70,6 +70,16 @@ const T = {
     for (let i = 0; i < 5; i++) await call('POST', 'unlock', { pin: '0000' }, t, 403); await call('POST', 'unlock', { pin: '1234' }, t, 429);
     assert.ok((await call('POST', 'hide', { on: false }, t, 200, key)).match.person); assert.ok((await st(a)).match.person);
   },
+  async 'changing your name'() {
+    const P = await make(4), [a, b] = P; await call('POST', 'admin/draw', {}, a.token); const m = await pairs(P), santa = P.find(p => m.get(p.id) === b.id);
+    await call('PUT', 'profile', { name: ' ANA ' }, b.token, 409); await call('PUT', 'profile', { name: '  ' }, b.token, 400); await call('PUT', 'profile', { name: '\u0301' }, b.token, 400); await call('PUT', 'profile', { name: 'x'.repeat(31) }, b.token, 400);
+    assert.equal((await st(b)).me.name, 'Om 1');
+    let s = await call('PUT', 'profile', { name: 'Ioana', sizes: 'M' }, b.token); assert.equal(s.me.name, 'Ioana'); assert.equal(s.events[0].text, 'Om 1 se numește acum Ioana.');
+    assert.equal((await st(santa)).match.person.name, 'Ioana'); assert.equal((await st(santa)).match.person.id, b.id);
+    await call('POST', 'login', { code: a.code, name: 'Om 1', pin: '1234' }, null, 403); await call('POST', 'login', { code: a.code, name: 'ioana', pin: '1234' });
+    s = await call('PUT', 'profile', { name: 'IOANA', sizes: 'M' }, b.token); assert.equal(s.me.name, 'IOANA');
+    s = await call('PUT', 'profile', { sizes: 'L' }, b.token); assert.equal(s.me.name, 'IOANA'); assert.equal(s.events.filter(e => e.text.includes('se numește')).length, 2);
+  },
   async 'two draws at once give one result'() {
     const P = await make(5); const r = await Promise.all([1, 2, 3].map(() => fetch(B + '/api/admin/draw', { method: 'POST', body: '{}', headers: { authorization: 'Bearer ' + P[0].token } }).then(r => r.status)));
     assert.equal(r.filter(x => x === 200).length, 1, r.join()); perm(await pairs(P), P);

@@ -284,8 +284,13 @@ const member = {
     await db.prepare('UPDATE assignments SET revealed_at=? WHERE giver_id=? AND revealed_at IS NULL').bind(Date.now(), me.id).run();
   },
   async 'PUT profile'({ db, me, g, b }) {
-    const s = [db.prepare('UPDATE members SET avatar=?,sizes=?,dislikes=? WHERE id=?').bind(avatarOf(b.avatar), str(b.sizes, 200, 'Mărimi'), str(b.dislikes, 500, 'Ce nu îți dorești'), me.id)];
-    await db.batch(s); await wishPing(db, me, g);
+    const name = b.name === undefined ? me.name : str(b.name, 30, 'Numele tău', true), key = nameKey(name);
+    if (!key) throw new Err('Alege un nume cu litere.');
+    const sizes = str(b.sizes, 200, 'Mărimi'), dislikes = str(b.dislikes, 500, 'Ce nu îți dorești');
+    const s = [db.prepare('UPDATE members SET name=?,name_key=?,avatar=?,sizes=?,dislikes=? WHERE id=?').bind(name, key, avatarOf(b.avatar), sizes, dislikes, me.id)];
+    if (name !== me.name) s.push(event(db, g.id, `${me.name} se numește acum ${name}.`));
+    try { await db.batch(s); } catch (e) { if (/UNIQUE/i.test(e.message)) throw new Err('Numele e deja folosit în grup. Adaugă o inițială.', 409); throw e; }
+    if (sizes !== me.sizes || dislikes !== me.dislikes) await wishPing(db, { ...me, name }, g);
   },
   async 'PUT last-year'({ db, me, g, b }) {
     need(g.status === 'open', 'Extragerea a avut deja loc.');
