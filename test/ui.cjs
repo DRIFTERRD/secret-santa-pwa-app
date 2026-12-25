@@ -1,4 +1,4 @@
-const {chromium}=require('playwright');const fs=require('fs');const B='http://localhost:8787';
+const {chromium}=require('playwright');const fs=require('fs');const B=process.argv[2]||'http://localhost:8787';
 (async()=>{const b=await chromium.launch();const errs=[];let step='';
 const phone=async(n,o={})=>{const c=await b.newContext({viewport:{width:390,height:844},isMobile:true,hasTouch:true,locale:'ro-RO',...o});const p=await c.newPage();p.setDefaultTimeout(6000);p.on('pageerror',e=>errs.push(n+' '+e.message));p.on('console',m=>{if(m.type()=='error'&&!/status of 4/.test(m.text())&&!/ERR_INTERNET/.test(m.text()))errs.push(n+' '+m.text())});return p};
 const tab=(p,t)=>p.locator('nav button',{hasText:t}).click();
