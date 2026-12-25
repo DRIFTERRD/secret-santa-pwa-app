@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs';
 import { createECDH, randomBytes } from 'node:crypto';
 import * as ece from 'http_ece';
 import { reminders, flush } from '../src/index.js';
-const sq = new DatabaseSync(':memory:'); for (const f of ['0001_init', '0002_hide_match', '0003_profile_photo']) sq.exec(readFileSync(new URL(`../migrations/${f}.sql`, import.meta.url), 'utf8'));
+const sq = new DatabaseSync(':memory:'); for (const f of ['0001_init', '0002_hide_match', '0003_profile_photo', '0004_open_lists']) sq.exec(readFileSync(new URL(`../migrations/${f}.sql`, import.meta.url), 'utf8'));
 const run = (s, a) => { const st = sq.prepare(s); if (/^\s*SELECT|RETURNING/i.test(s)) return { results: st.all(...a), meta: {} }; const r = st.run(...a); return { results: [], meta: { changes: Number(r.changes) } }; };
 const prep = (s, a = []) => ({ bind: (...b) => prep(s, b), all: async () => run(s, a), run: async () => run(s, a), first: async k => { const r = run(s, a).results[0] ?? null; return k && r ? r[k] : r; } });
 const db = { prepare: s => prep(s), batch: async l => Promise.all(l.map(x => x.all())) };
@@ -28,6 +28,10 @@ test('reminders reach the right people once, in daytime only', async () => {
   assert.deepEqual(await at('2026-12-18T10:00:00Z'), ['b:Mai e cel']);
   assert.deepEqual(await at('2026-12-23T10:00:00Z'), ['a:Mâine e s', 'b:Mâine e s', 'c:Mâine e s']);
   assert.deepEqual(await at('2026-12-24T10:00:00Z'), ['a:Când ați ']);
+});
+test('a message set for later waits', async () => {
+  sq.exec(`INSERT INTO outbox(member_id,title,body,url,after) VALUES('b','t','b','/',${Date.now() + 6e4})`); sent = []; await flush(db); assert.equal(sent.length, 0);
+  sq.exec('UPDATE outbox SET after=1'); await flush(db); assert.equal(sent.length, 1);
 });
 test('failed sends retry, dead phones are dropped', async () => {
   const add = () => sq.exec("INSERT INTO outbox(member_id,title,body,url) VALUES('a','t','b','/')");

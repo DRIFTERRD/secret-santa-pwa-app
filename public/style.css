@@ -97,9 +97,15 @@ form{display:grid;gap:14px}
 .warn .mute{color:#5f4a18}.warn .btn{color:#4a3608;border-color:#4a3608}
 nav{position:fixed;inset:auto 0 0;background:var(--card);border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom);z-index:3}
 nav .in{display:grid;grid-template-columns:repeat(4,1fr)}
-nav button{background:none;border:0;color:var(--mute);min-height:60px;font-size:.8rem;display:grid;place-items:center;align-content:center;gap:2px;position:relative}
-nav button span{font-size:1.25rem;line-height:1}
-nav button[aria-current=page]{color:var(--red);box-shadow:inset 0 3px var(--red)}
+nav button{background:none;border:0;color:var(--mute);min-height:64px;font-size:.8rem;display:grid;place-items:center;align-content:center;gap:2px;position:relative}
+.ic{width:1.15em;height:1.15em;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round;vertical-align:-.2em;flex:none}
+.tag .face .ic{width:64px;height:64px;stroke-width:1.4;color:var(--red)}
+nav button span{width:52px;height:30px;border-radius:15px;display:grid;place-items:center;transition:background .2s}
+nav .ic{width:25px;height:25px}
+nav button[aria-current=page] span{background:color-mix(in srgb,currentColor 14%,transparent)}
+nav button[aria-current=page] .fill{fill:currentColor}
+nav button[aria-current=page] .cut{stroke:var(--card)}
+nav button[aria-current=page]{color:var(--red);font-weight:700}
 @media(prefers-color-scheme:dark){nav button[aria-current=page]{color:#ff9d9d}}
 nav em{position:absolute;top:6px;left:calc(50% + 8px);background:var(--red);color:#fff;font:700 .72rem/18px system-ui;min-width:18px;height:18px;border-radius:9px;padding:0 5px;text-align:center}
 dialog{border:0;border-radius:20px;padding:20px;width:min(480px,calc(100vw - 24px));max-height:88dvh;overflow:auto;background:var(--card);color:var(--ink)}

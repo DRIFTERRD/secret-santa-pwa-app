@@ -92,6 +92,16 @@ const T = {
     s = await call('PUT', 'profile', { removePhoto: true }, b.token); assert.equal(s.me.photo, null); assert.equal(await got(p2), 404);
     s = await call('PUT', 'profile', { photo: pic(4) }, b.token); await call('POST', 'admin/remove', { id: b.id }, a.token); assert.equal(await got(s.me.photo), 404);
   },
+  async 'seeing the other lists'() {
+    const P = await make(4), [a, b, c] = P, [x] = await make(2, 'Doi');
+    await call('POST', 'wish', { title: 'Carte bună' }, b.token); await call('PUT', 'profile', { sizes: 'M' }, b.token);
+    assert.equal((await st(a)).members.find(m => m.id === b.id).list, 1);
+    await call('POST', 'admin/draw', {}, a.token); await pairs(P); const seen = new Set();
+    for (const p of P) seen.add(JSON.stringify(await call('GET', 'list/' + b.id, null, p.token))); assert.equal(seen.size, 1, 'same answer for everyone');
+    const l = JSON.parse([...seen][0]).person; assert.equal(l.wishes[0].title, 'Carte bună'); assert.equal(l.sizes, 'M'); assert.ok(!Object.keys(l).some(k => /pin|token|group/.test(k)));
+    await call('GET', 'list/' + b.id, null, x.token, 404); await call('GET', 'list/' + b.id, null, null, 401);
+    await call('POST', 'admin/remove', { id: b.id }, a.token); await call('GET', 'list/' + b.id, null, c.token, 404);
+  },
   async 'two draws at once give one result'() {
     const P = await make(5); const r = await Promise.all([1, 2, 3].map(() => fetch(B + '/api/admin/draw', { method: 'POST', body: '{}', headers: { authorization: 'Bearer ' + P[0].token } }).then(r => r.status)));
     assert.equal(r.filter(x => x === 200).length, 1, r.join()); perm(await pairs(P), P);

@@ -117,7 +117,7 @@ async function state(db, me, g, unlocked) {
   const out = {
     group: { code: g.code, name: g.name, date: g.event_date, budget: g.budget, currency: g.currency, place: g.place, status: g.status, avoidLast: !!g.avoid_last, round: g.round },
     me: { id: me.id, name: me.name, avatar: me.avatar, photo: me.photo, admin, sizes: me.sizes, dislikes: me.dislikes, lastYear: last[0]?.receiver_id || null, wishes },
-    members: active.map(m => ({ id: m.id, name: m.name, avatar: m.avatar, photo: m.photo, admin: !!m.is_admin, waiting: g.status === 'drawn' && !m.drawn, ...(admin ? { wishes: m.wc > 0, revealed: !!m.revealed } : {}) })),
+    members: active.map(m => ({ id: m.id, name: m.name, avatar: m.avatar, photo: m.photo, list: m.wc, admin: !!m.is_admin, waiting: g.status === 'drawn' && !m.drawn, ...(admin ? { wishes: m.wc > 0, revealed: !!m.revealed } : {}) })),
     exclusions: admin ? ex.map(e => [e.a, e.b]) : undefined,
     today: today(), events: ev, guess: guess[0]?.guess_id || null, match: null, santa: null, chat: { mine: [], santa: [] },
   };
@@ -297,6 +297,12 @@ const member = {
     try { await db.batch(s); } catch (e) { if (/UNIQUE/i.test(e.message)) throw new Err('Numele e deja folosit în grup. Adaugă o inițială.', 409); throw e; }
     if (sizes !== me.sizes || dislikes !== me.dislikes) await wishPing(db, { ...me, name }, g);
   },
+  async 'GET list'({ db, g, arg }) {
+    // The answer is the same for everyone, the Santa included, so it cannot hint at who has whom.
+    const m = await db.prepare('SELECT id,name,avatar,photo,sizes,dislikes FROM members WHERE id=? AND group_id=? AND active=1').bind(String(arg), g.id).first();
+    if (!m) throw new Err('Persoana nu mai e în grup.', 404);
+    return { person: { ...m, wishes: (await db.prepare('SELECT id,title,url,price,note,top,photo FROM wishes WHERE member_id=? ORDER BY top DESC,created_at').bind(m.id).all()).results } };
+  },
   async 'PUT last-year'({ db, me, g, b }) {
     need(g.status === 'open', 'Extragerea a avut deja loc.');
     if (!b.id) return void await db.prepare('DELETE FROM last_year WHERE giver_id=?').bind(me.id).run();
@@ -456,7 +462,7 @@ const admin = {
 
 /* ---------- notifications ---------- */
 export async function flush(db, max = 8) {
-  const jobs = (await db.prepare('DELETE FROM outbox WHERE id IN (SELECT id FROM outbox ORDER BY id LIMIT ?) RETURNING *').bind(max).all()).results;
+  const jobs = (await db.prepare('DELETE FROM outbox WHERE id IN (SELECT id FROM outbox WHERE after<=? ORDER BY id LIMIT ?) RETURNING *').bind(Date.now(), max).all()).results;
   if (!jobs.length) return;
   const c = await config(db);
   const [subs, org] = (await db.batch([
