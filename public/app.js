@@ -8,6 +8,16 @@ const h = (s, ...v) => new Raw(s.reduce((o, x, i) => o + x + (i < v.length ? esc
 const store = { get(k, d) { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } }, set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} }, del(k) { localStorage.removeItem(k); } };
 let groups = store.get('mosul', []), cur = store.get('mosul:cur', null), S = null, tab = 'acasa', chatSide = null, offline = false, seen = '', invite = null, startMode = null;
 const AVATARS = ['🎅', '🤶', '🦌', '⛄', '🧝', '🐻', '🦊', '🐧', '🍪', '🎄', '⭐', '🔔', '🧦', '🍊', '🐿️', '🦉'];
+/* A hidden match lives only in memory, and only while the key from the PIN is valid. */
+let unlock = null;
+const unlockedNow = () => !!unlock && unlock.id === cur && unlock.exp > Date.now();
+const lockedCopy = s => s?.match?.hidden && !s.match.locked && s.group.status === 'drawn' ? { ...s, match: { revealed: true, hidden: true, locked: true, unread: s.match.unread }, chat: { ...s.chat, mine: [] } } : s;
+function relock() {
+  unlock = null; const s = lockedCopy(S); if (s === S) return;
+  if (dlg.open && $('[data-f=gift],img.big', dlg)) dlg.close();
+  const i = $('.send input'); if (i && chatSide === 'mine') i.value = '';
+  S = s; seen = ''; render();
+}
 const mineNow = () => groups.find(g => g.id === cur);
 const save = () => { store.set('mosul', groups); store.set('mosul:cur', cur); };
 const standalone = matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
@@ -25,7 +35,7 @@ let toastT; const toast = t => { const e = $('#toast'); e.textContent = t; e.cla
 /* ---------- server ---------- */
 async function raw(method, path, body, token) {
   let r;
-  try { r = await fetch('/api/' + path, { method, cache: 'no-store', signal: AbortSignal.timeout(20000), headers: { ...(body ? { 'content-type': 'application/json' } : {}), ...(token ? { authorization: 'Bearer ' + token } : {}) }, body: body ? JSON.stringify(body) : undefined }); }
+  try { r = await fetch('/api/' + path, { method, cache: 'no-store', signal: AbortSignal.timeout(20000), headers: { ...(body ? { 'content-type': 'application/json' } : {}), ...(token ? { authorization: 'Bearer ' + token } : {}), ...(token && unlockedNow() && token === mineNow()?.token ? { 'x-unlock': unlock.key } : {}) }, body: body ? JSON.stringify(body) : undefined }); }
   catch { throw Object.assign(new Error('Nu ai internet acum. Încearcă din nou când revine.'), { net: true }); }
   const j = await r.json().catch(() => ({}));
   if (!r.ok) throw Object.assign(new Error(j.error || 'Ceva nu a mers. Încearcă din nou.'), { status: r.status });
@@ -34,7 +44,8 @@ async function raw(method, path, body, token) {
 let writes = 0;
 function accept(st, id) {
   if (id !== cur) return;
-  const s = JSON.stringify(st); offline = false; S = st; store.set('mosul:s:' + id, st);
+  if (!unlockedNow()) st = lockedCopy(st);
+  const s = JSON.stringify(st); offline = false; S = st; store.set('mosul:s:' + id, lockedCopy(st));
   const g = mineNow(); if (g && g.name !== st.group.name) { g.name = st.group.name; save(); }
   if (s !== seen || $('.off')) { seen = s; render(); }
 }
@@ -64,7 +75,7 @@ function enter(j) {
 function setUrl(c) { // the Home Screen icon reopens this group's sign-in, because iPhones do not share the browser's session with it
   history.replaceState(null, '', c ? '/?g=' + c : '/'); $('link[rel=manifest]').href = '/manifest.webmanifest' + (c ? '?g=' + c : '');
 }
-function switchTo(id) { cur = id; S = store.get('mosul:s:' + id, null); seen = ''; tab = 'acasa'; chatSide = null; save(); setUrl(mineNow().code); S ? render() : app.innerHTML = '<p class="loading">Se încarcă…</p>'; refresh(); }
+function switchTo(id) { unlock = null; cur = id; S = store.get('mosul:s:' + id, null); seen = ''; tab = 'acasa'; chatSide = null; save(); setUrl(mineNow().code); S ? render() : app.innerHTML = '<p class="loading">Se încarcă…</p>'; refresh(); }
 
 /* ---------- shared pieces ---------- */
 const avatars = sel => h`<fieldset class="avs"><legend>Alege o figură</legend>${AVATARS.map((a, i) => h`<label><input type="radio" name="avatar" value="${a}" aria-label="Figura ${i + 1}: ${a}" ${a === sel ? 'checked' : ''}>${a}</label>`)}</fieldset>`;
@@ -109,7 +120,7 @@ function home() {
     }
   } else if (!m) out.push(h`<section class="card hero"><h1>Ai venit după extragere</h1><p class="mute">${S.me.admin ? 'Include persoanele noi din pagina Grup.' : 'Organizatorul te poate include fără să refacă toată extragerea.'}</p></section>`);
   else if (!m.revealed) out.push(h`<section class="card hero"><h1>Cadoul tău te așteaptă</h1><p class="mute">Ai grijă să nu se uite nimeni pe ecran.</p><button class="gift" data-a="reveal" aria-label="Deschide cadoul"><i class="bow"></i><i class="lid"></i><i class="box"></i></button><p>Atinge cadoul ca să afli pe cine ai.</p></section>`);
-  if (m?.revealed && g.status !== 'ended') out.push(person());
+  if (m?.locked) out.push(lockCard()); else if (m?.revealed && g.status !== 'ended') out.push(person());
   out.push(countdown());
   if (g.status === 'drawn' && m) {
     const others = S.members.filter(x => x.id !== S.me.id);
@@ -120,9 +131,10 @@ function home() {
   out.push(setup());
   return out;
 }
+const lockCard = () => h`<section class="tag"><p class="mute">Ești Moșul Secret pentru</p><div class="face" aria-hidden="true">🔒</div><h1 class="who">Ascuns</h1><p>Pune PIN-ul ca să vezi persoana și lista ei.</p><button class="btn main" data-a="preunlock">Arată persoana</button></section>`;
 function person() {
   const p = S.match.person, g = S.match.gift;
-  return [h`<section class="tag"><p class="mute">Ești Moșul Secret pentru</p><div class="face" aria-hidden="true">${p.avatar}</div><h1 class="who">${p.name}</h1></section>`,
+  return [h`<section class="tag"><p class="mute">Ești Moșul Secret pentru</p><div class="face" aria-hidden="true">${p.avatar}</div><h1 class="who">${p.name}</h1><button class="btn small tagbtn" data-a="hide">🔒 Ascunde</button>${S.match.hidden ? h`<button class="btn small tagbtn plain" data-a="unhide">Nu mai cere PIN-ul</button>` : ''}</section>`,
     h`<section class="card"><h2>Ce își dorește ${p.name}</h2>${p.wishes.length ? h`<div>${p.wishes.map(w => wishView(w))}</div>` : h`<p class="mute">Încă nu are nimic pe listă. Întreabă anonim ce i-ar plăcea.</p>`}${p.sizes ? h`<p><b>Mărimi:</b> ${p.sizes}</p>` : ''}${p.dislikes ? h`<p><b>Nu își dorește:</b> ${p.dislikes}</p>` : ''}<button class="btn" data-a="chat" data-v="mine">Întreabă anonim</button></section>`,
     h`<section class="card"><h2>Cadoul meu</h2><p class="mute">Doar tu vezi asta.</p><div class="seg">${[['idea', 'Am o idee'], ['bought', 'Cumpărat'], ['wrapped', 'Împachetat']].map(([k, t]) => h`<button data-a="gift" data-v="${k}" aria-pressed="${g.status === k}">${t}</button>`)}</div>${g.note || g.spent !== null ? h`<p>${g.note}${g.note && g.spent !== null ? ' · ' : ''}${g.spent !== null ? money(g.spent) : ''}${g.spent !== null && S.group.budget !== null && g.spent > S.group.budget ? h` <span class="pill">peste buget</span>` : ''}</p>` : ''}<button class="btn small" data-a="giftnote">Notițe și cost</button></section>`];
 }
@@ -144,8 +156,9 @@ function chat() {
   const can = { mine: S.match?.revealed, santa: !!S.santa };
   if (S.group.status === 'open' || (!can.mine && !can.santa)) return h`<section class="card"><h2>Mesaje anonime</h2><p class="mute">După extragere poți vorbi aici cu persoana ta, fără să afle cine ești, și cu Moșul tău Secret.</p></section>`;
   if (!chatSide || !can[chatSide]) chatSide = can.mine && !(S.santa?.unread && !S.match.unread) ? 'mine' : 'santa';
-  const list = S.chat[chatSide], tabs = [['mine', S.match?.revealed ? S.match.person.name : 'Persoana mea', S.match?.unread], ['santa', 'Moșul meu', S.santa?.unread]];
-  return [h`<section class="card"><div class="seg two">${tabs.map(([k, t, u]) => h`<button data-a="side" data-v="${k}" aria-pressed="${chatSide === k}" ${can[k] ? '' : 'disabled'}>${t}${u ? ` (${u})` : ''}</button>`)}</div><p class="mute">${chatSide === 'mine' ? `${S.match.person.name} vede doar „Moșul tău Secret”, nu numele tău.` : 'Moșul tău știe că îi scrii tu, dar tu nu știi cine e.'}</p><div class="chat">${list.length ? list.map(m => h`<div class="m ${m.mine ? 'me' : ''}">${m.text}<time>${when(m.at)}</time></div>`) : h`<p class="mute">Niciun mesaj încă.</p>`}</div><form class="send" data-f="message"><input name="text" maxlength="1000" required autocomplete="off" aria-label="Mesaj" placeholder="Scrie un mesaj"><button class="btn main">Trimite</button></form></section>`];
+  const list = S.chat[chatSide], tabs = [['mine', S.match?.person?.name || 'Persoana mea', S.match?.unread], ['santa', 'Moșul meu', S.santa?.unread]];
+  const locked = chatSide === 'mine' && S.match.locked;
+  return [h`<section class="card"><div class="seg two">${tabs.map(([k, t, u]) => h`<button data-a="side" data-v="${k}" aria-pressed="${chatSide === k}" ${can[k] ? '' : 'disabled'}>${t}${u ? ` (${u})` : ''}</button>`)}</div>${locked ? h`<p>Conversația e ascunsă, ca să nu se vadă pe cine ai.</p><button class="btn main" data-a="preunlock">Arată cu PIN-ul</button></section>` : h`<p class="mute">${chatSide === 'mine' ? `${S.match.person.name} vede doar „Moșul tău Secret”, nu numele tău.` : 'Moșul tău știe că îi scrii tu, dar tu nu știi cine e.'}</p><div class="chat">${list.length ? list.map(m => h`<div class="m ${m.mine ? 'me' : ''}">${m.text}<time>${when(m.at)}</time></div>`) : h`<p class="mute">Niciun mesaj încă.</p>`}</div><form class="send" data-f="message"><input name="text" maxlength="1000" required autocomplete="off" aria-label="Mesaj" placeholder="Scrie un mesaj"><button class="btn main">Trimite</button></form></section>`}`];
 }
 function groupPage() {
   const g = S.group, ad = S.me.admin, nm = id => S.members.find(m => m.id === id)?.name, wait = S.members.filter(m => m.waiting), ex = (S.exclusions || []).filter(([a, b]) => nm(a) && nm(b));
@@ -169,7 +182,7 @@ function render() {
 let reading = false;
 async function markRead() {
   const u = chatSide === 'mine' ? S.match?.unread : S.santa?.unread;
-  if (!u || reading || offline || document.hidden) return;
+  if (!u || reading || offline || document.hidden || (chatSide === 'mine' && S.match.locked)) return;
   reading = true; try { await call('POST', 'read', { side: chatSide }); } catch {} reading = false;
 }
 
@@ -217,16 +230,19 @@ const act = {
   close: () => dlg.close(), retry: () => { offline = false; refresh(); }, share,
   start(v) { startMode = v; if (v === 'home') { invite = null; setUrl(''); } renderStart(); scrollTo(0, 0); },
   backgroup() { startMode = null; invite = null; switchTo(cur); },
-  tab(v) { tab = v; render(); scrollTo(0, 0); refresh(); }, side(v) { chatSide = v; $('.send input').value = ''; render(); }, chat(v) { tab = 'mesaje'; chatSide = v; render(); scrollTo(0, 0); },
+  tab(v) { tab = v; render(); scrollTo(0, 0); refresh(); }, side(v) { const i = $('.send input'); if (i) i.value = ''; chatSide = v; render(); }, chat(v) { tab = 'mesaje'; chatSide = v; render(); scrollTo(0, 0); },
   copy: async v => { try { await navigator.clipboard.writeText(v); toast('Link copiat.'); } catch { toast('Ține apăsat pe link ca să-l copiezi.'); } },
   photo: v => show(h`<div><img class="big" src="/p/${v}" alt="Poza dorinței">${close}</div>`),
   switch: () => show(h`<div><h2>Grupurile mele</h2>${groups.map(g => h`<button class="btn wide ${g.id === cur ? 'main' : ''}" data-a="go" data-v="${g.id}">${g.name}</button>`)}<button class="btn wide" data-a="another">Alt grup</button>${close}</div>`),
   go(v) { dlg.close(); if (v !== cur) switchTo(v); }, another() { dlg.close(); startMode = 'home'; invite = null; S = null; renderStart(); },
   async reveal(v, el) { el.disabled = true; el.classList.add('open'); try { await Promise.all([new Promise(r => setTimeout(r, 650)), raw('POST', 'reveal', {}, mineNow().token)]).then(([, j]) => { writes++; accept(j, cur); }); $('.tag')?.classList.add('pop'); scrollTo(0, 0); } catch (e) { el.disabled = false; el.classList.remove('open'); throw e; } },
+  hide() { if (S.match.hidden) { relock(); scrollTo(0, 0); return; } show(h`<form data-f="hide"><h2>Ascunzi persoana?</h2><p>Numele, lista, notițele și conversația cu ea se văd doar cu PIN-ul tău. Se ascund din nou când ieși din aplicație sau după 10 minute.</p>${pinField('PIN-ul tău', '')}${err}<button class="btn main">Ascunde</button><button class="btn" type="button" data-a="close">Renunță</button></form>`); },
+  preunlock: () => show(h`<form data-f="unlock"><h2>Pune PIN-ul</h2><p class="mute">Ai grijă să nu se uite nimeni pe ecran.</p>${pinField('PIN-ul tău', '')}${err}<button class="btn main">Arată persoana</button><button class="btn" type="button" data-a="close">Renunță</button></form>`),
+  async unhide() { await call('POST', 'hide', { on: false }); unlock = null; toast('Persoana se vede din nou fără PIN.'); },
   gift: v => call('PUT', 'gift', { ...S.match.gift, status: S.match.gift.status === v ? 'none' : v }),
   giftnote: () => show(h`<form data-f="gift"><h2>Cadoul meu</h2><label>Notițe<textarea name="note" maxlength="500">${S.match.gift.note}</textarea></label><label>Cât ai cheltuit (${S.group.currency})<input name="spent" inputmode="numeric" pattern="[0-9]*" value="${S.match.gift.spent}"></label>${err}<button class="btn main">Salvează</button><button class="btn" type="button" data-a="close">Renunță</button></form>`),
   addwish: () => wishForm(), editwish: v => wishForm(S.me.wishes.find(w => w.id === v)), async delwish(v) { await call('DELETE', 'wish/' + v); done('Dorința a fost ștearsă.'); },
-  profile: () => show(h`<div><form data-f="profile"><h2>${S.me.name}</h2>${avatars(S.me.avatar)}<label>Mărimi<input name="sizes" maxlength="200" value="${S.me.sizes}" placeholder="Tricou M, pantofi 41"></label><label>Te rog, fără<textarea name="dislikes" maxlength="500" placeholder="Alergii, lucruri pe care le ai deja">${S.me.dislikes}</textarea></label>${err}<button class="btn main">Salvează</button></form><form data-f="pin">${pinField('Schimbă PIN-ul', '')}${err}<button class="btn">Schimbă PIN-ul</button></form>${close}</div>`),
+  profile: () => show(h`<div><form data-f="profile"><h2>${S.me.name}</h2>${avatars(S.me.avatar)}<label>Mărimi<input name="sizes" maxlength="200" value="${S.me.sizes}" placeholder="Tricou M, pantofi 41"></label><label>Te rog, fără<textarea name="dislikes" maxlength="500" placeholder="Alergii, lucruri pe care le ai deja">${S.me.dislikes}</textarea></label>${err}<button class="btn main">Salvează</button></form><form data-f="pin">${S.match?.hidden ? h`<label>PIN-ul actual<input name="old" inputmode="numeric" pattern="[0-9]{4,6}" maxlength="6" required autocomplete="off"></label>` : ''}${pinField('Schimbă PIN-ul', '')}${err}<button class="btn">Schimbă PIN-ul</button></form>${close}</div>`),
   async predraw() { const c = await call('POST', 'admin/check'); if (!c.ok) return ask0('Nu se poate încă', c.text); const no = S.members.filter(m => !m.wishes).length; ask('Facem extragerea?', `${c.text} Participă ${many(S.members.length, 'persoană', 'persoane')}.${no ? ` ${many(no, 'persoană nu are', 'persoane nu au')} încă listă, dar o pot completa și după.` : ''}`, 'draw', 'Fă extragerea'); },
   async draw() { await call('POST', 'admin/draw'); tab = 'acasa'; done('Gata! Fiecare își poate deschide cadoul.'); render(); scrollTo(0, 0); },
   async include() { await call('POST', 'admin/include'); toast('Persoanele noi au intrat în extragere.'); },
@@ -251,6 +267,8 @@ const ask0 = (t, x) => show(h`<div><h2>${t}</h2><p>${x}</p>${close}</div>`);
 const forms = {
   async create(f) { enter2(await raw('POST', 'create', { group: { name: f.gname, date: f.date, budget: f.budget, currency: f.currency, place: f.place }, me: { name: f.name, pin: f.pin, avatar: f.avatar } })); },
   async join(f) { enter2(await raw('POST', 'join', f)); }, async login(f) { enter2(await raw('POST', 'login', f)); }, async 'reset-pin'(f) { enter2(await raw('POST', 'reset-pin', f)); },
+  async hide(f) { unlock = null; await call('POST', 'hide', { on: true, pin: f.pin }); done('Persoana e ascunsă.'); scrollTo(0, 0); },
+  async unlock(f) { const id = cur, j = await raw('POST', 'unlock', { pin: f.pin }, mineNow().token); if (cur !== id) return; unlock = { id, key: j.key, exp: j.exp }; writes++; accept(await raw('GET', 'state', null, mineNow().token), id); done(); },
   async wish(f, el) { const file = el.photo.files[0], body = { title: f.title, url: f.url, price: f.price, note: f.note, top: !!f.top, removePhoto: !!f.removePhoto, photo: file ? await shrink(file) : undefined }; await call(el.dataset.id ? 'PUT' : 'POST', 'wish' + (el.dataset.id ? '/' + el.dataset.id : ''), body); done('Salvat.'); },
   async profile(f) { await call('PUT', 'profile', f); done('Salvat.'); }, async pin(f) { await call('PUT', 'pin', f); done('PIN-ul a fost schimbat.'); },
   async gift(f) { await call('PUT', 'gift', { status: S.match.gift.status, note: f.note, spent: f.spent }); done('Salvat.'); },
@@ -281,7 +299,8 @@ async function openUrl(u) {
 $('#snow').innerHTML = '<i></i>'.repeat(9);
 if ('serviceWorker' in navigator) { navigator.serviceWorker.register('/sw.js').catch(() => {}); navigator.serviceWorker.addEventListener('message', e => { if (e.data?.url) openUrl(e.data.url); }); }
 navigator.storage?.persist?.().catch?.(() => {});
-document.addEventListener('visibilitychange', () => { if (!document.hidden && S) refresh(); });
+document.addEventListener('visibilitychange', () => { if (document.hidden) relock(); else if (S) refresh(); });
+addEventListener('pagehide', relock);
 addEventListener('online', () => S && refresh());
-let tick = 0; setInterval(() => { tick++; if (S && !document.hidden && !dlg.open && (tab === 'mesaje' || tick % 4 === 0)) refresh(); }, 10000);
+let tick = 0; setInterval(() => { tick++; if (unlock && !unlockedNow()) relock(); if (S && !document.hidden && !dlg.open && (tab === 'mesaje' || tick % 4 === 0)) refresh(); }, 10000);
 openUrl(location.href);

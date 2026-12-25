@@ -48,9 +48,24 @@ async function config(db) {
   const o = Object.fromEntries(rows.map(r => [r.k, r.v]));
   return conf = { secret: o.secret, vapid: JSON.parse(o.vapid) };
 }
-async function pinHash(db, memberId, pin) {
+async function mac(db, text) {
   const key = await crypto.subtle.importKey('raw', te.encode((await config(db)).secret), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
-  return b64u(await crypto.subtle.sign('HMAC', key, te.encode(memberId + ':' + pin)));
+  return b64u(await crypto.subtle.sign('HMAC', key, te.encode(text)));
+}
+const pinHash = (db, memberId, pin) => mac(db, memberId + ':' + pin);
+async function checkPin(db, m, pin, wrong) {
+  // Count the attempt before checking it, so parallel guesses cannot slip past the lock.
+  const now = Date.now();
+  const t = await db.prepare('UPDATE members SET fails=CASE WHEN fails>=5 THEN 1 ELSE fails+1 END, locked_until=CASE WHEN fails=4 THEN ?1 ELSE 0 END WHERE id=?2 AND (locked_until<?3) RETURNING fails').bind(now + 15 * 6e4, m.id, now).first();
+  if (!t) throw new Err('Prea multe încercări. Mai încearcă peste 15 minute.', 429);
+  if (await pinHash(db, m.id, pin) !== m.pin_hash) throw new Err(wrong, 403);
+  await db.prepare('UPDATE members SET fails=0,locked_until=0 WHERE id=?').bind(m.id).run();
+}
+/* A hidden match is only sent along with a short-lived key, handed out for the PIN and tied to one session. */
+const unlockMac = async (db, req, me, exp) => mac(db, `unlock:${me.id}:${await sha(req.headers.get('authorization') || '')}:${exp}`);
+async function isUnlocked(db, req, me) {
+  const [exp, sig] = (req.headers.get('x-unlock') || '').split('.');
+  return !!sig && +exp > Date.now() && sig === await unlockMac(db, req, me, exp);
 }
 
 /* ---------- small helpers ---------- */
@@ -84,7 +99,7 @@ async function auth(db, req) {
 const need = (ok, msg) => { if (!ok) throw new Err(msg, 409); };
 
 /* ---------- everything one member may see ---------- */
-async function state(db, me, g) {
+async function state(db, me, g, unlocked) {
   const q = (s, ...a) => db.prepare(s).bind(...a);
   const [mem, wishes, mine, toMe, ex, last, guess, ev] = (await db.batch([
     q(`SELECT m.id,m.name,m.avatar,m.is_admin,m.active,(SELECT COUNT(*) FROM wishes w WHERE w.member_id=m.id) wc, a.giver_id IS NOT NULL drawn, a.revealed_at IS NOT NULL revealed
@@ -97,7 +112,7 @@ async function state(db, me, g) {
     q('SELECT guess_id FROM guesses WHERE member_id=?', me.id),
     q('SELECT text,at FROM events WHERE group_id=? ORDER BY id DESC LIMIT 15', g.id),
   ])).map(r => r.results);
-  const a = mine[0], open = a && a.revealed_at, ended = g.status === 'ended', admin = !!me.is_admin;
+  const a = mine[0], ended = g.status === 'ended', locked = !!(a && a.revealed_at && a.hidden && !unlocked && !ended), open = a && a.revealed_at && !locked, admin = !!me.is_admin;
   const active = mem.filter(m => m.active);
   const out = {
     group: { code: g.code, name: g.name, date: g.event_date, budget: g.budget, currency: g.currency, place: g.place, status: g.status, avoidLast: !!g.avoid_last, round: g.round },
@@ -109,17 +124,19 @@ async function state(db, me, g) {
   const more = [
     q('SELECT id,name,avatar,sizes,dislikes FROM members WHERE id=?', open ? a.receiver_id : ''),
     q('SELECT id,title,url,price,note,top,photo FROM wishes WHERE member_id=? ORDER BY top DESC,created_at', open ? a.receiver_id : ''),
-    q('SELECT id,from_santa s,text,at FROM (SELECT * FROM messages WHERE thread=? ORDER BY id DESC LIMIT 200) ORDER BY id', open ? a.thread : ''),
+    q('SELECT id,from_santa s,text,at FROM (SELECT * FROM messages WHERE thread=? ORDER BY id DESC LIMIT 200) ORDER BY id', a?.revealed_at ? a.thread : ''),
     q('SELECT id,from_santa s,text,at FROM (SELECT * FROM messages WHERE thread=? ORDER BY id DESC LIMIT 200) ORDER BY id', toMe[0]?.thread || ''),
   ];
   if (ended) more.push(q('SELECT giver_id,receiver_id FROM assignments WHERE group_id=?', g.id), q('SELECT member_id,guess_id FROM guesses WHERE group_id=?', g.id));
   const [who, their, c1, c2, all, gs] = (await db.batch(more)).map(r => r.results);
-  if (a) out.match = open
-    ? { revealed: true, person: { ...who[0], wishes: their }, gift: { status: a.gift_status, note: a.gift_note, spent: a.gift_spent }, unread: c1.filter(m => !m.s && m.id > a.santa_read).length }
+  const unread = a ? c1.filter(m => !m.s && m.id > a.santa_read).length : 0;
+  if (locked) out.match = { revealed: true, hidden: true, locked: true, unread };
+  else if (a) out.match = open
+    ? { revealed: true, hidden: !!a.hidden, person: { ...who[0], wishes: their }, gift: { status: a.gift_status, note: a.gift_note, spent: a.gift_spent }, unread }
     : { revealed: false };
   if (toMe[0]) out.santa = { unread: c2.filter(m => m.s && m.id > toMe[0].receiver_read).length };
   const msg = side => m => ({ id: m.id, mine: !!m.s === side, text: m.text, at: m.at });
-  out.chat = { mine: c1.map(msg(true)), santa: c2.map(msg(false)) };
+  out.chat = { mine: locked ? [] : c1.map(msg(true)), santa: c2.map(msg(false)) };
   if (ended) {
     const nm = new Map(mem.map(m => [m.id, { name: m.name, avatar: m.avatar }])), santaOf = new Map(all.map(x => [x.receiver_id, x.giver_id])), gm = new Map(gs.map(x => [x.member_id, x.guess_id]));
     out.finale = all.map(x => ({ giver: nm.get(x.giver_id), receiver: nm.get(x.receiver_id), guessed: gm.has(x.receiver_id) ? nm.get(gm.get(x.receiver_id))?.name || null : null, right: gm.get(x.receiver_id) === santaOf.get(x.receiver_id), toMe: x.receiver_id === me.id }));
@@ -220,12 +237,7 @@ const open = {
     const g = await groupByCode(db, b.code), pin = pinOf(b.pin);
     const m = await db.prepare('SELECT * FROM members WHERE group_id=? AND name_key=? AND active=1').bind(g.id, nameKey(str(b.name, 30, 'Numele tău', true))).first();
     if (!m) throw new Err('Numele sau PIN-ul nu se potrivește.', 403);
-    // Count the attempt before checking it, so parallel guesses cannot slip past the lock.
-    const now = Date.now();
-    const t = await db.prepare('UPDATE members SET fails=CASE WHEN fails>=5 THEN 1 ELSE fails+1 END, locked_until=CASE WHEN fails=4 THEN ?1 ELSE 0 END WHERE id=?2 AND (locked_until<?3) RETURNING fails').bind(now + 15 * 6e4, m.id, now).first();
-    if (!t) throw new Err('Prea multe încercări. Mai încearcă peste 15 minute.', 429);
-    if (await pinHash(db, m.id, pin) !== m.pin_hash) throw new Err('Numele sau PIN-ul nu se potrivește.', 403);
-    await db.prepare('UPDATE members SET fails=0,locked_until=0 WHERE id=?').bind(m.id).run();
+    await checkPin(db, m, pin, 'Numele sau PIN-ul nu se potrivește.');
     return { token: await session(db, m.id), id: m.id, code: g.code, group: g.name };
   },
   async 'POST reset-pin'(db, b, req) {
@@ -243,8 +255,8 @@ const open = {
 /* ---------- member routes ---------- */
 async function wishPing(db, me, g) { // tell the Santa, at most once an hour
   const now = Date.now();
-  const a = await db.prepare('UPDATE assignments SET wish_ping=? WHERE receiver_id=? AND revealed_at IS NOT NULL AND wish_ping<? RETURNING giver_id').bind(now, me.id, now - 36e5).first();
-  if (a) await notify(db, a.giver_id, g.name, `${me.name} și-a schimbat lista de dorințe.`, link(g)).run();
+  const a = await db.prepare('UPDATE assignments SET wish_ping=? WHERE receiver_id=? AND revealed_at IS NOT NULL AND wish_ping<? RETURNING giver_id,hidden').bind(now, me.id, now - 36e5).first();
+  if (a) await notify(db, a.giver_id, g.name, a.hidden ? 'Persoana ta și-a schimbat lista de dorințe.' : `${me.name} și-a schimbat lista de dorințe.`, link(g)).run();
 }
 function wishFields(b) {
   let url = str(b.url, 1000, 'Linkul');
@@ -281,7 +293,22 @@ const member = {
     const r = await db.prepare('INSERT INTO last_year(group_id,giver_id,receiver_id) SELECT ?1,?2,id FROM members WHERE id=?3 AND group_id=?1 AND active=1 AND id<>?2 ON CONFLICT(group_id,giver_id) DO UPDATE SET receiver_id=excluded.receiver_id,from_app=0').bind(g.id, me.id, String(b.id)).run();
     need(r.meta.changes, 'Alege pe cineva din grup.');
   },
-  async 'PUT pin'({ db, me, b }) { await db.prepare('UPDATE members SET pin_hash=? WHERE id=?').bind(await pinHash(db, me.id, pinOf(b.pin)), me.id).run(); },
+  async 'PUT pin'({ db, me, b }) {
+    // With a hidden match, a new PIN needs the old one; otherwise anyone holding the phone could set their own.
+    if (await db.prepare('SELECT 1 FROM assignments WHERE giver_id=? AND hidden=1').bind(me.id).first()) await checkPin(db, me, pinOf(b.old), 'PIN-ul actual nu e corect.');
+    await db.prepare('UPDATE members SET pin_hash=? WHERE id=?').bind(await pinHash(db, me.id, pinOf(b.pin)), me.id).run();
+  },
+  async 'POST hide'({ db, me, g, b, unlocked }) {
+    need(g.status === 'drawn', 'Acum nu e nimic de ascuns.');
+    if (b.on) await checkPin(db, me, pinOf(b.pin), 'PIN-ul nu e corect.'); // proves the PIN is known before it becomes the only way back
+    else need(unlocked, 'Pune mai întâi PIN-ul.');
+    await db.prepare('UPDATE assignments SET hidden=? WHERE giver_id=? AND revealed_at IS NOT NULL').bind(b.on ? 1 : 0, me.id).run();
+  },
+  async 'POST unlock'({ db, req, me, b }) {
+    await checkPin(db, me, pinOf(b.pin), 'PIN-ul nu e corect.');
+    const exp = Date.now() + 10 * 6e4;
+    return { key: `${exp}.${await unlockMac(db, req, me, exp)}`, exp };
+  },
   async 'POST wish'({ db, me, g, b }) {
     const f = wishFields(b);
     const n = await db.prepare('SELECT COUNT(*) n FROM wishes WHERE member_id=?').bind(me.id).first('n');
@@ -301,22 +328,23 @@ const member = {
   async 'DELETE wish'({ db, me, arg }) {
     await db.batch([db.prepare('DELETE FROM photos WHERE id=(SELECT photo FROM wishes WHERE id=? AND member_id=?)').bind(arg, me.id), db.prepare('DELETE FROM wishes WHERE id=? AND member_id=?').bind(arg, me.id)]);
   },
-  async 'POST message'({ db, me, g, b }) {
+  async 'POST message'({ db, me, g, b, unlocked }) {
     const text = str(b.text, 1000, 'Mesajul', true), santa = b.side === 'mine';
     const a = await db.prepare(santa ? 'SELECT * FROM assignments WHERE giver_id=? AND revealed_at IS NOT NULL' : 'SELECT * FROM assignments WHERE receiver_id=?').bind(me.id).first();
     need(a, 'Conversația nu este disponibilă.');
+    need(!santa || !a.hidden || unlocked, 'Pune mai întâi PIN-ul.');
     const now = Date.now();
     const r = await db.prepare('INSERT INTO messages(thread,from_santa,text,at) SELECT ?1,?2,?3,?4 WHERE (SELECT COUNT(*) FROM messages WHERE thread=?1 AND from_santa=?2 AND at>?5)<20').bind(a.thread, santa ? 1 : 0, text, now, now - 6e4).run();
     need(r.meta.changes, 'Prea multe mesaje deodată. Așteaptă un minut.');
-    await (santa ? notify(db, a.receiver_id, g.name, 'Moșul tău secret ți-a scris.', link(g) + '#mesaje') : notify(db, a.giver_id, g.name, `${me.name} ți-a răspuns.`, link(g) + '#mesaje')).run();
+    await (santa ? notify(db, a.receiver_id, g.name, 'Moșul tău secret ți-a scris.', link(g) + '#mesaje') : notify(db, a.giver_id, g.name, a.hidden ? 'Persoana ta ți-a răspuns.' : `${me.name} ți-a răspuns.`, link(g) + '#mesaje')).run();
   },
-  async 'POST read'({ db, me, b }) {
+  async 'POST read'({ db, me, b, unlocked }) {
     const mx = '(SELECT COALESCE(MAX(id),0) FROM messages WHERE messages.thread=assignments.thread)';
-    await db.prepare(b.side === 'mine' ? `UPDATE assignments SET santa_read=${mx} WHERE giver_id=? AND revealed_at IS NOT NULL` : `UPDATE assignments SET receiver_read=${mx} WHERE receiver_id=?`).bind(me.id).run();
+    await db.prepare(b.side === 'mine' ? `UPDATE assignments SET santa_read=${mx} WHERE giver_id=? AND revealed_at IS NOT NULL AND (hidden=0 OR ${unlocked ? 1 : 0})` : `UPDATE assignments SET receiver_read=${mx} WHERE receiver_id=?`).bind(me.id).run();
   },
-  async 'PUT gift'({ db, me, b }) {
+  async 'PUT gift'({ db, me, b, unlocked }) {
     if (!['none', 'idea', 'bought', 'wrapped'].includes(b.status)) throw new Err('Stare necunoscută.');
-    await db.prepare('UPDATE assignments SET gift_status=?,gift_note=?,gift_spent=? WHERE giver_id=? AND revealed_at IS NOT NULL').bind(b.status, str(b.note, 500, 'Notițe'), int(b.spent, 'Cât ai cheltuit'), me.id).run();
+    await db.prepare('UPDATE assignments SET gift_status=?,gift_note=?,gift_spent=? WHERE giver_id=? AND revealed_at IS NOT NULL AND (hidden=0 OR ?)').bind(b.status, str(b.note, 500, 'Notițe'), int(b.spent, 'Cât ai cheltuit'), me.id, unlocked ? 1 : 0).run();
   },
   async 'PUT guess'({ db, me, g, b }) {
     need(g.status === 'drawn', 'Acum nu se poate ghici.');
@@ -477,10 +505,11 @@ async function api(req, env, ctx, url) {
   if (!Object.hasOwn(table, name)) throw new Err('Nu există.', 404);
   const { me, g } = await auth(db, req);
   if (isAdmin && !me.is_admin) throw new Err('Doar organizatorul poate face asta.', 403);
-  const res = await table[name]({ db, me, g, b, req, url, arg: isAdmin ? c2 : b2 });
+  const unlocked = await isUnlocked(db, req, me);
+  const res = await table[name]({ db, me, g, b, req, url, unlocked, arg: isAdmin ? c2 : b2 });
   if (res) return json(res);
   const fresh = req.method === 'GET' ? { me, g } : await auth(db, req);
-  return json(await state(db, fresh.me, fresh.g));
+  return json(await state(db, fresh.me, fresh.g, unlocked));
 }
 export default {
   async fetch(req, env, ctx) {

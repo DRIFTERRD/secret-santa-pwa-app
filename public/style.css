@@ -53,6 +53,7 @@ form{display:grid;gap:14px}
 .tag .who{font:600 clamp(2rem,10vw,3rem)/1.1 Fraunces,Georgia,serif}
 .tag .face{font-size:3rem;line-height:1.1}
 .tag .mute{color:#6b5530}
+.tagbtn{color:var(--tagink);border-color:#8a6d3b;margin-top:6px}.tagbtn.plain{border-color:transparent;text-decoration:underline;margin-top:0}
 .pop{animation:pop .7s cubic-bezier(.2,1.5,.4,1)}
 @keyframes pop{from{transform:scale(.3) rotate(-8deg);opacity:0}}
 .gift{background:none;border:0;width:190px;height:180px;position:relative;margin:8px auto 0}
