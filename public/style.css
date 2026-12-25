@@ -15,7 +15,12 @@ header .in{display:flex;align-items:center;gap:12px}
 header .sw{flex:1;min-width:0;background:none;border:0;color:inherit;text-align:left;padding:4px 0;font:inherit;min-height:44px}
 header .sw b{display:block;font:600 1.25rem/1.2 Fraunces,Georgia,serif}
 header .sw span{font-size:.85rem;color:#cfe0d7}
-header .av{font-size:1.5rem;width:46px;height:46px;border-radius:50%;border:0;background:#ffffff22}
+img.pf{width:100%;height:100%;object-fit:cover;border-radius:50%;display:block}
+.list .f{width:40px;height:40px;flex:none;display:grid;place-items:center}
+.tag .face:has(img){width:112px;height:112px;border:4px solid #fff;border-radius:50%;box-shadow:0 3px 10px #0003}
+.pic{display:flex;gap:14px;align-items:center}#pv{width:76px;height:76px;flex:none;border-radius:50%;background:var(--bg);display:grid;place-items:center;font-size:2.4rem}
+.pic input{padding:9px;font-size:.88rem}
+header .av{padding:0;overflow:hidden;flex:none;font-size:1.5rem;width:46px;height:46px;border-radius:50%;border:0;background:#ffffff22}
 main{padding:16px 16px calc(100px + env(safe-area-inset-bottom));display:grid;gap:16px;position:relative}
 main>*{min-width:0}
 .card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:16px;display:grid;gap:12px}

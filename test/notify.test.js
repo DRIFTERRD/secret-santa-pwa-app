@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs';
 import { createECDH, randomBytes } from 'node:crypto';
 import * as ece from 'http_ece';
 import { reminders, flush } from '../src/index.js';
-const sq = new DatabaseSync(':memory:'); for (const f of ['0001_init', '0002_hide_match']) sq.exec(readFileSync(new URL(`../migrations/${f}.sql`, import.meta.url), 'utf8'));
+const sq = new DatabaseSync(':memory:'); for (const f of ['0001_init', '0002_hide_match', '0003_profile_photo']) sq.exec(readFileSync(new URL(`../migrations/${f}.sql`, import.meta.url), 'utf8'));
 const run = (s, a) => { const st = sq.prepare(s); if (/^\s*SELECT|RETURNING/i.test(s)) return { results: st.all(...a), meta: {} }; const r = st.run(...a); return { results: [], meta: { changes: Number(r.changes) } }; };
 const prep = (s, a = []) => ({ bind: (...b) => prep(s, b), all: async () => run(s, a), run: async () => run(s, a), first: async k => { const r = run(s, a).results[0] ?? null; return k && r ? r[k] : r; } });
 const db = { prepare: s => prep(s), batch: async l => Promise.all(l.map(x => x.all())) };

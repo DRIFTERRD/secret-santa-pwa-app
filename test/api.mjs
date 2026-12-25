@@ -80,6 +80,18 @@ const T = {
     s = await call('PUT', 'profile', { name: 'IOANA', sizes: 'M' }, b.token); assert.equal(s.me.name, 'IOANA');
     s = await call('PUT', 'profile', { sizes: 'L' }, b.token); assert.equal(s.me.name, 'IOANA'); assert.equal(s.events.filter(e => e.text.includes('se numește')).length, 2);
   },
+  async 'profile photos'() {
+    const P = await make(4), [a, b] = P, pic = n => 'data:image/jpeg;base64,' + Buffer.from([255, 216, 255, 224, n]).toString('base64'), got = async i => (await fetch(B + '/p/' + i)).status;
+    let s = await call('PUT', 'profile', { name: 'Om 1', photo: pic(1) }, b.token); const p1 = s.me.photo; assert.equal(await got(p1), 200);
+    assert.equal((await st(a)).members.find(m => m.id === b.id).photo, p1);
+    await call('PUT', 'profile', { name: 'ana', photo: pic(2) }, b.token, 409); await call('PUT', 'profile', { photo: 'data:image/svg+xml;base64,AAAA' }, b.token, 400); assert.equal((await st(b)).me.photo, p1);
+    s = await call('PUT', 'profile', { sizes: 'M' }, b.token); assert.equal(s.me.photo, p1);
+    s = await call('PUT', 'profile', { photo: pic(3) }, b.token); const p2 = s.me.photo; assert.notEqual(p2, p1); assert.equal(await got(p1), 404); assert.equal(await got(p2), 200);
+    await call('POST', 'admin/draw', {}, a.token); const m = await pairs(P), santa = P.find(p => m.get(p.id) === b.id); assert.equal((await st(santa)).match.person.photo, p2);
+    s = await call('POST', 'admin/finale', {}, a.token); assert.equal(s.finale.find(x => x.receiver.name === 'Om 1').receiver.photo, p2);
+    s = await call('PUT', 'profile', { removePhoto: true }, b.token); assert.equal(s.me.photo, null); assert.equal(await got(p2), 404);
+    s = await call('PUT', 'profile', { photo: pic(4) }, b.token); await call('POST', 'admin/remove', { id: b.id }, a.token); assert.equal(await got(s.me.photo), 404);
+  },
   async 'two draws at once give one result'() {
     const P = await make(5); const r = await Promise.all([1, 2, 3].map(() => fetch(B + '/api/admin/draw', { method: 'POST', body: '{}', headers: { authorization: 'Bearer ' + P[0].token } }).then(r => r.status)));
     assert.equal(r.filter(x => x === 200).length, 1, r.join()); perm(await pairs(P), P);

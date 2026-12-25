@@ -102,7 +102,7 @@ const need = (ok, msg) => { if (!ok) throw new Err(msg, 409); };
 async function state(db, me, g, unlocked) {
   const q = (s, ...a) => db.prepare(s).bind(...a);
   const [mem, wishes, mine, toMe, ex, last, guess, ev] = (await db.batch([
-    q(`SELECT m.id,m.name,m.avatar,m.is_admin,m.active,(SELECT COUNT(*) FROM wishes w WHERE w.member_id=m.id) wc, a.giver_id IS NOT NULL drawn, a.revealed_at IS NOT NULL revealed
+    q(`SELECT m.id,m.name,m.avatar,m.photo,m.is_admin,m.active,(SELECT COUNT(*) FROM wishes w WHERE w.member_id=m.id) wc, a.giver_id IS NOT NULL drawn, a.revealed_at IS NOT NULL revealed
        FROM members m LEFT JOIN assignments a ON a.giver_id=m.id WHERE m.group_id=? ORDER BY m.joined_at`, g.id),
     q('SELECT id,title,url,price,note,top,photo FROM wishes WHERE member_id=? ORDER BY top DESC,created_at', me.id),
     q('SELECT * FROM assignments WHERE giver_id=?', me.id),
@@ -116,13 +116,13 @@ async function state(db, me, g, unlocked) {
   const active = mem.filter(m => m.active);
   const out = {
     group: { code: g.code, name: g.name, date: g.event_date, budget: g.budget, currency: g.currency, place: g.place, status: g.status, avoidLast: !!g.avoid_last, round: g.round },
-    me: { id: me.id, name: me.name, avatar: me.avatar, admin, sizes: me.sizes, dislikes: me.dislikes, lastYear: last[0]?.receiver_id || null, wishes },
-    members: active.map(m => ({ id: m.id, name: m.name, avatar: m.avatar, admin: !!m.is_admin, waiting: g.status === 'drawn' && !m.drawn, ...(admin ? { wishes: m.wc > 0, revealed: !!m.revealed } : {}) })),
+    me: { id: me.id, name: me.name, avatar: me.avatar, photo: me.photo, admin, sizes: me.sizes, dislikes: me.dislikes, lastYear: last[0]?.receiver_id || null, wishes },
+    members: active.map(m => ({ id: m.id, name: m.name, avatar: m.avatar, photo: m.photo, admin: !!m.is_admin, waiting: g.status === 'drawn' && !m.drawn, ...(admin ? { wishes: m.wc > 0, revealed: !!m.revealed } : {}) })),
     exclusions: admin ? ex.map(e => [e.a, e.b]) : undefined,
     today: today(), events: ev, guess: guess[0]?.guess_id || null, match: null, santa: null, chat: { mine: [], santa: [] },
   };
   const more = [
-    q('SELECT id,name,avatar,sizes,dislikes FROM members WHERE id=?', open ? a.receiver_id : ''),
+    q('SELECT id,name,avatar,photo,sizes,dislikes FROM members WHERE id=?', open ? a.receiver_id : ''),
     q('SELECT id,title,url,price,note,top,photo FROM wishes WHERE member_id=? ORDER BY top DESC,created_at', open ? a.receiver_id : ''),
     q('SELECT id,from_santa s,text,at FROM (SELECT * FROM messages WHERE thread=? ORDER BY id DESC LIMIT 200) ORDER BY id', a?.revealed_at ? a.thread : ''),
     q('SELECT id,from_santa s,text,at FROM (SELECT * FROM messages WHERE thread=? ORDER BY id DESC LIMIT 200) ORDER BY id', toMe[0]?.thread || ''),
@@ -138,7 +138,7 @@ async function state(db, me, g, unlocked) {
   const msg = side => m => ({ id: m.id, mine: !!m.s === side, text: m.text, at: m.at });
   out.chat = { mine: locked ? [] : c1.map(msg(true)), santa: c2.map(msg(false)) };
   if (ended) {
-    const nm = new Map(mem.map(m => [m.id, { name: m.name, avatar: m.avatar }])), santaOf = new Map(all.map(x => [x.receiver_id, x.giver_id])), gm = new Map(gs.map(x => [x.member_id, x.guess_id]));
+    const nm = new Map(mem.map(m => [m.id, { name: m.name, avatar: m.avatar, photo: m.photo }])), santaOf = new Map(all.map(x => [x.receiver_id, x.giver_id])), gm = new Map(gs.map(x => [x.member_id, x.guess_id]));
     out.finale = all.map(x => ({ giver: nm.get(x.giver_id), receiver: nm.get(x.receiver_id), guessed: gm.has(x.receiver_id) ? nm.get(gm.get(x.receiver_id))?.name || null : null, right: gm.get(x.receiver_id) === santaOf.get(x.receiver_id), toMe: x.receiver_id === me.id }));
   }
   return out;
@@ -188,7 +188,7 @@ async function repair(db, g, removed) { // removed: member row or null (null = i
 function deactivate(db, g, m, v) {
   const w = [g.id, v];
   return [
-    db.prepare(`UPDATE members SET active=0,is_admin=0,name_key='~'||id,sizes='',dislikes='' WHERE id=? AND ${guard}`).bind(m.id, ...w),
+    db.prepare(`UPDATE members SET active=0,is_admin=0,name_key='~'||id,sizes='',dislikes='',photo=NULL WHERE id=? AND ${guard}`).bind(m.id, ...w),
     ...['sessions', 'subs', 'wishes', 'photos', 'guesses', 'outbox'].map(t => db.prepare(`DELETE FROM ${t} WHERE member_id=? AND ${guard}`).bind(m.id, ...w)),
     db.prepare(`DELETE FROM guesses WHERE guess_id=? AND ${guard}`).bind(m.id, ...w),
     db.prepare(`DELETE FROM last_year WHERE (giver_id=? OR receiver_id=?) AND ${guard}`).bind(m.id, m.id, ...w),
@@ -263,15 +263,15 @@ function wishFields(b) {
   if (url) { if (!/^https?:\/\//i.test(url)) url = 'https://' + url; try { url = new URL(url).href; } catch { throw new Err('Linkul nu pare corect.'); } }
   return [str(b.title, 100, 'Ce îți dorești', true), url, int(b.price, 'Preț'), str(b.note, 500, 'Detalii'), b.top ? 1 : 0];
 }
-async function savePhoto(db, me, dataUrl) {
+function photoRow(db, me, dataUrl) {
   const m = /^data:image\/jpeg;base64,([A-Za-z0-9+/=]+)$/.exec(dataUrl || '');
   if (!m || m[1].length > 4e5) throw new Err('Poza nu a putut fi folosită. Alege alta.');
   const bytes = Uint8Array.from(atob(m[1]), c => c.charCodeAt(0));
   if (bytes[0] !== 0xff || bytes[1] !== 0xd8) throw new Err('Poza nu a putut fi folosită. Alege alta.');
   const pid = id(18);
-  await db.prepare('INSERT INTO photos VALUES(?,?,?)').bind(pid, me.id, bytes.buffer).run();
-  return pid;
+  return { pid, stmt: db.prepare('INSERT INTO photos VALUES(?,?,?)').bind(pid, me.id, bytes.buffer) };
 }
+async function savePhoto(db, me, dataUrl) { const p = photoRow(db, me, dataUrl); await p.stmt.run(); return p.pid; }
 const member = {
   async 'GET state'() {},
   async 'POST logout'({ db, req, me, b }) {
@@ -288,6 +288,11 @@ const member = {
     if (!key) throw new Err('Alege un nume cu litere.');
     const sizes = str(b.sizes, 200, 'Mărimi'), dislikes = str(b.dislikes, 500, 'Ce nu îți dorești');
     const s = [db.prepare('UPDATE members SET name=?,name_key=?,avatar=?,sizes=?,dislikes=? WHERE id=?').bind(name, key, avatarOf(b.avatar), sizes, dislikes, me.id)];
+    const pic = b.photo ? photoRow(db, me, b.photo) : null;
+    if (pic || b.removePhoto) {
+      s.push(db.prepare('DELETE FROM photos WHERE id=(SELECT photo FROM members WHERE id=?)').bind(me.id), db.prepare('UPDATE members SET photo=? WHERE id=?').bind(pic?.pid ?? null, me.id));
+      if (pic) s.push(pic.stmt);
+    }
     if (name !== me.name) s.push(event(db, g.id, `${me.name} se numește acum ${name}.`));
     try { await db.batch(s); } catch (e) { if (/UNIQUE/i.test(e.message)) throw new Err('Numele e deja folosit în grup. Adaugă o inițială.', 409); throw e; }
     if (sizes !== me.sizes || dislikes !== me.dislikes) await wishPing(db, { ...me, name }, g);
