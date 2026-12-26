@@ -38,7 +38,7 @@ const T = {
     await call('POST', 'wish', { title: 'Cana secretă', url: 'emag.ro/cana', price: 40, top: true }, a.token);
     for (const p of P) assert.equal(JSON.stringify(await st(p)).includes('Cana secretă'), p === a || p === santa);
     await call('POST', 'wish', { title: 'x', url: 'javascript:alert(1)' }, a.token).then(s => assert.ok(!s.me.wishes.some(w => /^javascript/i.test(w.url))), () => {});
-    await call('PUT', 'gift', { status: 'bought', note: 'nota mea', spent: 90 }, santa.token);
+    await call('PUT', 'gift', { note: 'nota mea', spent: 90 }, santa.token);
     for (const p of P) assert.equal(JSON.stringify(await st(p)).includes('nota mea'), p === santa);
     await call('PUT', 'guess', { id: santa.id }, a.token);
     await call('POST', 'admin/finale', {}, b.token, 403);
@@ -57,14 +57,14 @@ const T = {
   },
   async 'hidden match needs the PIN'() {
     const P = await make(4), a = P[0]; await call('POST', 'admin/draw', {}, a.token); const m = await pairs(P), b = P.find(p => p.id === m.get(a.id)), t = a.token;
-    await call('POST', 'wish', { title: 'Dorința ascunsă' }, b.token); await call('PUT', 'gift', { status: 'bought', note: 'notița mea' }, t); await call('POST', 'message', { side: 'mine', text: 'întrebarea mea' }, t); await call('POST', 'message', { side: 'santa', text: 'răspunsul' }, b.token);
+    await call('POST', 'wish', { title: 'Dorința ascunsă' }, b.token); await call('PUT', 'gift', { note: 'notița mea' }, t); await call('PUT', 'tick', { id: (await st(a)).match.person.wishes[0].id, on: true }, t); await call('POST', 'message', { side: 'mine', text: 'întrebarea mea' }, t); await call('POST', 'message', { side: 'santa', text: 'răspunsul' }, b.token);
     await call('POST', 'hide', { on: true, pin: '9999' }, t, 403); assert.ok((await st(a)).match.person);
     const clean = s => { assert.deepEqual(Object.keys(s.match).sort(), ['hidden', 'locked', 'revealed', 'unread']); assert.deepEqual(s.chat.mine, []); const j = JSON.stringify(s); for (const x of ['Dorința ascunsă', 'notița mea', 'întrebarea', 'răspunsul']) assert.ok(!j.includes(x), x); };
     clean(await call('POST', 'hide', { on: true, pin: '1234' }, t)); clean(await st(a)); assert.equal((await st(a)).match.unread, 1); clean(await call('POST', 'reveal', {}, t));
-    await call('POST', 'hide', { on: false }, t, 409); await call('POST', 'message', { side: 'mine', text: 'x' }, t, 409); clean(await call('PUT', 'gift', { status: 'none' }, t)); await call('POST', 'read', { side: 'mine' }, t);
+    await call('POST', 'hide', { on: false }, t, 409); await call('POST', 'message', { side: 'mine', text: 'x' }, t, 409); clean(await call('PUT', 'gift', {}, t)); await call('PUT', 'tick', { id: 'alt', on: true }, t, 409); await call('POST', 'read', { side: 'mine' }, t);
     await call('PUT', 'pin', { pin: '5555' }, t, 400); await call('PUT', 'pin', { pin: '5555', old: '0000' }, t, 403);
     await call('POST', 'unlock', { pin: '0000' }, t, 403); const { key } = await call('POST', 'unlock', { pin: '1234' }, t);
-    const s = await call('GET', 'state', null, t, 200, key); assert.equal(s.match.person.id, b.id); assert.equal(s.match.gift.status, 'bought'); assert.equal(s.match.unread, 1); assert.equal(s.chat.mine.length, 2);
+    const s = await call('GET', 'state', null, t, 200, key); assert.equal(s.match.person.id, b.id); assert.deepEqual(Object.values(s.match.ticks), ['Dorința ascunsă']); assert.equal(s.match.gift.note, 'notița mea'); assert.equal(s.match.unread, 1); assert.equal(s.chat.mine.length, 2);
     clean(await call('GET', 'state', null, t, 200, (Date.now() + 9e9) + '.' + key.split('.')[1])); clean(await call('GET', 'state', null, t, 200, 'x'));
     const other = await call('POST', 'login', { code: a.code, name: 'Ana', pin: '1234' }); clean(await call('GET', 'state', null, other.token, 200, key));
     for (let i = 0; i < 5; i++) await call('POST', 'unlock', { pin: '0000' }, t, 403); await call('POST', 'unlock', { pin: '1234' }, t, 429);
@@ -101,6 +101,22 @@ const T = {
     const l = JSON.parse([...seen][0]).person; assert.equal(l.wishes[0].title, 'Carte bună'); assert.equal(l.sizes, 'M'); assert.ok(!Object.keys(l).some(k => /pin|token|group/.test(k)));
     await call('GET', 'list/' + b.id, null, x.token, 404); await call('GET', 'list/' + b.id, null, null, 401);
     await call('POST', 'admin/remove', { id: b.id }, a.token); await call('GET', 'list/' + b.id, null, c.token, 404);
+  },
+  async 'ticking off what I bought'() {
+    const P = await make(5), a = P[0]; for (const p of P) { await call('POST', 'wish', { title: 'Carte ' + p.id }, p.token); await call('POST', 'wish', { title: 'Cană' }, p.token); }
+    await call('PUT', 'tick', { id: 'alt', on: true }, a.token, 409); await call('POST', 'admin/draw', {}, a.token);
+    await call('PUT', 'tick', { id: 'alt', on: true }, a.token, 409); const m = await pairs(P), b = P.find(p => p.id === m.get(a.id)), own = (await st(a)).me.wishes[0].id;
+    const before = new Map(); for (const p of P) if (p !== a) before.set(p, JSON.stringify([await st(p), await call('GET', 'list/' + b.id, null, p.token)]));
+    let s = await st(a); const [w, w2] = s.match.person.wishes; assert.deepEqual(s.match.ticks, {});
+    s = await call('PUT', 'tick', { id: w.id, on: true }, a.token); assert.deepEqual(s.match.ticks, { [w.id]: w.title });
+    s = await call('PUT', 'tick', { id: 'alt', on: true }, a.token); s = await call('PUT', 'tick', { id: w2.id, on: true }, a.token); assert.equal(Object.keys(s.match.ticks).length, 3);
+    for (const [p, was] of before) assert.equal(JSON.stringify([await st(p), await call('GET', 'list/' + b.id, null, p.token)]), was, 'nobody else may notice');
+    assert.ok(!JSON.stringify(await call('GET', 'list/' + b.id, null, a.token)).includes('tick'));
+    for (const id of [own, 'x', 'x"', '']) await call('PUT', 'tick', { id, on: true }, a.token, 409);
+    await call('PUT', 'tick', { id: 'alt', on: false }, a.token); await call('PUT', 'tick', { id: w2.id, on: false }, a.token);
+    await call('DELETE', 'wish/' + w.id, null, b.token); s = await st(a); assert.equal(s.match.ticks[w.id], w.title); assert.equal(s.match.person.wishes.length, 1);
+    s = await call('PUT', 'tick', { id: w.id, on: false }, a.token); assert.deepEqual(s.match.ticks, {});
+    await call('PUT', 'tick', { id: 'alt', on: true }, a.token); await call('POST', 'admin/cancel', {}, a.token); await call('POST', 'admin/draw', {}, a.token); assert.deepEqual((await call('POST', 'reveal', {}, a.token)).match.ticks, {});
   },
   async 'two draws at once give one result'() {
     const P = await make(5); const r = await Promise.all([1, 2, 3].map(() => fetch(B + '/api/admin/draw', { method: 'POST', body: '{}', headers: { authorization: 'Bearer ' + P[0].token } }).then(r => r.status)));

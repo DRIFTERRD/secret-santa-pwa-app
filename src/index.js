@@ -132,7 +132,7 @@ async function state(db, me, g, unlocked) {
   const unread = a ? c1.filter(m => !m.s && m.id > a.santa_read).length : 0;
   if (locked) out.match = { revealed: true, hidden: true, locked: true, unread };
   else if (a) out.match = open
-    ? { revealed: true, hidden: !!a.hidden, person: { ...who[0], wishes: their }, gift: { status: a.gift_status, note: a.gift_note, spent: a.gift_spent }, unread }
+    ? { revealed: true, hidden: !!a.hidden, person: { ...who[0], wishes: their }, ticks: JSON.parse(a.ticks), gift: { note: a.gift_note, spent: a.gift_spent }, unread }
     : { revealed: false };
   if (toMe[0]) out.santa = { unread: c2.filter(m => m.s && m.id > toMe[0].receiver_read).length };
   const msg = side => m => ({ id: m.id, mine: !!m.s === side, text: m.text, at: m.at });
@@ -359,8 +359,17 @@ const member = {
     await db.prepare(b.side === 'mine' ? `UPDATE assignments SET santa_read=${mx} WHERE giver_id=? AND revealed_at IS NOT NULL AND (hidden=0 OR ${unlocked ? 1 : 0})` : `UPDATE assignments SET receiver_read=${mx} WHERE receiver_id=?`).bind(me.id).run();
   },
   async 'PUT gift'({ db, me, b, unlocked }) {
-    if (!['none', 'idea', 'bought', 'wrapped'].includes(b.status)) throw new Err('Stare necunoscută.');
-    await db.prepare('UPDATE assignments SET gift_status=?,gift_note=?,gift_spent=? WHERE giver_id=? AND revealed_at IS NOT NULL AND (hidden=0 OR ?)').bind(b.status, str(b.note, 500, 'Notițe'), int(b.spent, 'Cât ai cheltuit'), me.id, unlocked ? 1 : 0).run();
+    await db.prepare('UPDATE assignments SET gift_note=?,gift_spent=? WHERE giver_id=? AND revealed_at IS NOT NULL AND (hidden=0 OR ?)').bind(str(b.note, 500, 'Notițe'), int(b.spent, 'Cât ai cheltuit'), me.id, unlocked ? 1 : 0).run();
+  },
+  // Ticking off what was bought: only the Santa ever receives it. gift_status follows, for the reminder and for keeping pairs that already have a gift.
+  async 'PUT tick'({ db, me, g, b, unlocked }) {
+    need(g.status === 'drawn', 'Acum nu se poate bifa.');
+    const wid = String(b.id), w = wid === 'alt' ? { title: '' } : await db.prepare('SELECT title FROM wishes WHERE id=? AND member_id=(SELECT receiver_id FROM assignments WHERE giver_id=?)').bind(wid, me.id).first();
+    need(/^[\w-]+$/.test(wid) && (w || !b.on), 'Dorința nu mai e pe listă.');
+    const path = `$."${wid}"`, mine = `giver_id=? AND revealed_at IS NOT NULL AND (hidden=0 OR ${unlocked ? 1 : 0})`;
+    const r = await db.batch([b.on ? db.prepare(`UPDATE assignments SET ticks=json_set(ticks,?,?) WHERE ${mine}`).bind(path, w.title, me.id) : db.prepare(`UPDATE assignments SET ticks=json_remove(ticks,?) WHERE ${mine}`).bind(path, me.id),
+      db.prepare("UPDATE assignments SET gift_status=CASE WHEN ticks='{}' THEN 'none' ELSE 'bought' END WHERE giver_id=?").bind(me.id)]);
+    need(r[0].meta.changes, 'Pune mai întâi PIN-ul.');
   },
   async 'PUT guess'({ db, me, g, b }) {
     need(g.status === 'drawn', 'Acum nu se poate ghici.');
