@@ -21,6 +21,8 @@ function relock() {
 const mineNow = () => groups.find(g => g.id === cur);
 const save = () => { store.set('mosul', groups); store.set('mosul:cur', cur); };
 const standalone = matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+/* An installed iPhone app can get a page shorter than its screen, which left an empty strip under the bottom bar. */
+const fit = () => document.documentElement.style.setProperty('--gap', (standalone && iOS && innerHeight > innerWidth && !document.activeElement?.matches('input,textarea,select') ? Math.max(0, Math.min(80, screen.height - innerHeight)) : 0) + 'px');
 const iOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 
 /* ---------- words and dates ---------- */
@@ -369,6 +371,7 @@ async function openUrl(u) {
   if (c) { try { invite = await raw('GET', 'invite/' + c); S = null; startMode = null; setUrl(c); return renderStart(); } catch (e) { toast(e.message); } }
   if (mineNow()) switchTo(cur); else { cur = null; if (groups[0]) switchTo(groups[0].id); else renderStart(); }
 }
+fit(); addEventListener('resize', fit); addEventListener('pageshow', fit); addEventListener('focusout', () => setTimeout(fit, 400));
 $('#snow').innerHTML = '<i></i>'.repeat(9);
 if ('serviceWorker' in navigator) { navigator.serviceWorker.register('/sw.js').catch(() => {}); navigator.serviceWorker.addEventListener('message', e => { if (e.data?.url) openUrl(e.data.url); }); }
 navigator.storage?.persist?.().catch?.(() => {});

@@ -3,7 +3,8 @@
 :root{--pine:#12382c;--pine2:#1d5241;--bg:#eef3ee;--card:#fff;--ink:#17231e;--mute:#53645c;--line:#d3ddd5;--red:#b3202c;--gold:#e9b949;--tag:#fbf0d9;--tagink:#3a2a12;--ok:#1d6b4c;--accent:var(--pine2);color-scheme:light dark}
 @media(prefers-color-scheme:dark){:root{--bg:#0c1a15;--card:#152822;--ink:#edf4ef;--mute:#a6b9af;--line:#2b443a;--ok:#7fd3ac;--accent:#9fdcc0;--tag:#f3e3c2}}
 *{box-sizing:border-box}
-html{-webkit-text-size-adjust:100%}
+/* The bar's colour, so whatever an iPhone leaves uncovered at the very bottom matches it. */
+html{-webkit-text-size-adjust:100%;background:var(--card);--low:max(6px,calc(env(safe-area-inset-bottom) - var(--gap,0px)))}
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;min-height:100dvh;overflow-wrap:anywhere}
 h1,h2,h3{font-family:Fraunces,Georgia,serif;line-height:1.2;margin:0;text-wrap:balance}
 h1{font-size:1.7rem}h2{font-size:1.3rem}h3{font-size:1.05rem}
@@ -83,11 +84,12 @@ form{display:grid;gap:14px}
 .m{max-width:82%;padding:9px 13px;border-radius:16px;background:var(--card);border:1px solid var(--line);align-self:flex-start;white-space:pre-line}
 .m.me{align-self:flex-end;background:var(--pine2);border-color:var(--pine2);color:#fff}
 .m time{display:block;font-size:.75rem;opacity:.8}
-.send{display:flex;gap:8px;padding:12px 16px calc(12px + env(safe-area-inset-bottom));background:var(--card);border-top:1px solid var(--line)}.send input{flex:1;min-width:0}
+.send{display:flex;gap:8px;padding:12px 16px calc(6px + var(--low));background:var(--card);border-top:1px solid var(--line)}.send input{flex:1;min-width:0}
 .count{text-align:center}.count b{font:600 1.5rem/1.2 Fraunces,Georgia,serif;display:block}
 .warn{background:#fff3d2;color:#4a3608;border-color:#e3c777}
 .warn .mute{color:#5f4a18}.warn .btn{color:#4a3608;border-color:#4a3608}
-nav{position:fixed;inset:auto 0 0;background:var(--card);border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom);z-index:3}
+nav{position:fixed;inset:auto 0 0;background:var(--card);border-top:1px solid var(--line);padding-bottom:var(--low);z-index:3}
+nav:after{content:"";position:absolute;top:100%;left:0;right:0;height:120px;background:var(--card)}
 nav .in{display:grid;grid-template-columns:repeat(4,1fr)}
 nav button{background:none;border:0;color:var(--mute);min-height:64px;font-size:.8rem;display:grid;place-items:center;align-content:center;gap:2px;position:relative}
 .ic{width:1.15em;height:1.15em;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round;vertical-align:-.2em;flex:none}
