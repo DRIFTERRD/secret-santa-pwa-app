@@ -92,18 +92,34 @@ function switchTo(id) { unlock = null; cur = id; S = store.get('mosul:s:' + id, 
 
 /* ---------- shared pieces ---------- */
 const ICONS = {
-  acasa: '<path class="fill" d="M5.5 9.8V19a1 1 0 0 0 1 1h11a1 1 0 0 0 1-1V9.8L12 4.2z"/><path d="M3 11.6 12 4l9 7.6"/><path d="M16.5 5v2.6"/><path class="cut" d="M9.8 20v-4.6a2.2 2.2 0 0 1 4.4 0V20"/>',
-  lista: '<path class="fill" d="M5 12.2V19a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-6.8z"/><rect class="fill" x="3.4" y="8.2" width="17.2" height="4" rx="1.1"/><path class="cut" d="M12 8.4V20"/><path d="M12 8C10.6 3.6 5.6 3.3 6.3 6.3 6.7 7.8 9 8 12 8Zm0 0c1.4-4.4 6.4-4.7 5.7-1.7C17.3 7.8 15 8 12 8Z"/>',
-  mesaje: '<path class="fill" d="M20.6 11.6c0 4.2-3.8 7.4-8.6 7.4-1.2 0-2.3-.2-3.3-.5L4.2 20l1.3-3.7a6.9 6.9 0 0 1-2.1-4.7C3.4 7.4 7.2 4.2 12 4.2s8.6 3.2 8.6 7.4Z"/><path class="cut" d="M8.4 11.7h.01M12 11.7h.01M15.6 11.7h.01" stroke-width="2.4"/>',
-  grup: '<circle class="fill" cx="9" cy="8.3" r="3.4"/><path class="fill" d="M2.8 19.6c0-3.3 2.7-5.4 6.2-5.4s6.2 2.1 6.2 5.4z"/><path d="M15.6 5.1a3.4 3.4 0 0 1 0 6.4M17.8 14.5c2.1.7 3.4 2.5 3.4 5.1"/>',
-  mos: '<path class="fill" d="M5.5 14C6 7.5 9.5 4 14 4c2.5 0 4.5 2 5 5"/><circle cx="19" cy="11" r="1.7"/><rect x="4" y="14" width="14" height="4.5" rx="2.2"/>',
-  data: '<rect x="4" y="5.5" width="16" height="14.5" rx="2.2"/><path d="M4 10h16M8.5 3.5v4M15.5 3.5v4"/>',
-  clopot: '<path d="M6.5 16.5V11a5.5 5.5 0 0 1 11 0v5.5l1.5 1.5H5zM10 20.5h4"/>',
-  setari: '<path d="M4 7.5h9M18.5 7.5H20M4 16.5h1.5M11 16.5h9"/><circle cx="15.7" cy="7.5" r="2.6"/><circle cx="8.2" cy="16.5" r="2.6"/>',
   telefon: '<rect x="7" y="3" width="10" height="18" rx="2.2"/><path d="M11 18h2"/>',
   lacat: '<rect class="fill" x="5" y="10.5" width="14" height="9.7" rx="2.2"/><path d="M8.2 10.5V7.8a3.8 3.8 0 0 1 7.6 0v2.7"/><path class="cut" d="M12 14.3v2.2"/>',
 };
-const icon = k => new Raw(`<svg class="ic" viewBox="0 0 24 24" aria-hidden="true">${ICONS[k]}</svg>`);
+const IMG = { acasa: 'globzapada', lista: 'cadou', mesaje: 'felicitare', grup: 'turta', mos: 'caciula', data: 'ilice', clopot: 'clopotei', setari: 'acadea' };
+const icon = k => new Raw(ICONS[k] ? `<svg class="ic" viewBox="0 0 24 24" aria-hidden="true">${ICONS[k]}</svg>` : `<img class="i" src="/img/${IMG[k] || k}.png" alt="">`);
+const BULBS = ['#e5383b', '#ffb627', '#3fa77a', '#4aa8d8'];
+const strand = `<svg viewBox="0 0 390 40" width="390" height="40"><path d="M0 5Q45 34 97 10T195 10T293 10Q345 -6 390 5" fill="none" stroke="#5b4a7a" stroke-width="2.5"/>${[[18, 14], [48, 20], [80, 16], [112, 6], [144, 3], [172, 5], [212, 16], [244, 20], [276, 16], [308, 5], [340, 1], [370, 1]].map(([x, y], k) => `<g transform="translate(${x} ${y})"><circle class="b" cy="10" r="12" fill="${BULBS[k % 4]}" opacity=".3"/><rect x="-3.5" y="-1" width="7" height="5" rx="1.5" fill="#3a1730"/><ellipse cy="10" rx="5.5" ry="7.5" fill="${BULBS[k % 4]}" stroke="#3a1730" stroke-width="2"/><ellipse class="off1" cy="10" rx="4.5" ry="6.5" fill="#1a1030"/><ellipse cx="-1.7" cy="7.5" rx="1.3" ry="2" fill="#fff" opacity=".8"/></g>`).join('')}</svg>`;
+const LIGHTS = new Raw(`<div class="lights" aria-hidden="true">${strand.repeat(4)}</div>`);
+const ribbon = t => h`<span class="rib ${t.length > 38 ? 'xl' : t.length > 18 ? 'l' : ''}">${t}</span>`;
+const wreath = p => h`<span class="wr"><span>${face(p)}</span></span>`;
+
+/* ---------- stars, flakes and sweets that fly about ---------- */
+const calm = matchMedia('(prefers-reduced-motion:reduce)');
+function fly(n, start, end, ms) {
+  if (calm.matches) return;
+  const box = document.createElement('div'); box.className = 'fx'; box.setAttribute('aria-hidden', 'true'); (dlg.open ? dlg : document.body).append(box);
+  for (let k = 0; k < n; k++) {
+    const kind = ['stea', 'fulg', 'stea', 'fulg', 'acadea', 'glob'][k % (ms > 1500 ? 6 : 2)], e = document.createElement(kind === 'fulg' ? 'i' : 'img'); if (kind !== 'fulg') { e.src = `/img/${kind}.png`; e.alt = ''; }
+    const s = 12 + Math.random() * (ms > 1500 ? 24 : 12), a = start(k), b = end(k, a), r = Math.random() * 720 - 360; e.style.width = e.style.height = (kind === 'fulg' ? s / 2 : s) + 'px'; box.append(e);
+    e.animate([{ transform: `translate(${a[0]}px,${a[1]}px) scale(.4)`, opacity: 1 }, { opacity: 1, offset: .7 }, { transform: `translate(${b[0]}px,${b[1]}px) rotate(${r}deg)`, opacity: 0 }], { duration: ms * (.6 + Math.random() * .4), delay: ms > 1500 ? Math.random() * 900 : 0, easing: ms > 1500 ? 'ease-in' : 'cubic-bezier(.1,.7,.4,1)', fill: 'both' });
+  }
+  setTimeout(() => box.remove(), ms + 1000);
+}
+const burst = (el, n = 14, far = 90) => { const r = el.getBoundingClientRect(), x = r.left + r.width / 2 - 10, y = r.top + r.height / 2 - 10; fly(n, () => [x, y], k => { const a = k / n * 2 * Math.PI, d = far * (.6 + Math.random() * .5); return [x + Math.cos(a) * d, y + Math.sin(a) * d]; }, far > 100 ? 1300 : 800); };
+const rain = () => fly(46, () => [Math.random() * innerWidth, -50], (k, a) => [a[0] + Math.random() * 120 - 60, innerHeight * (.7 + Math.random() * .3)], 3600);
+/* The day of the exchange, and the week after the big reveal. */
+const party = () => { const d = daysLeft(S.group.date); return S.group.status === 'drawn' ? d === 0 : S.group.status === 'ended' && d >= -7; };
+let partied = '';
 const face = p => p.photo ? h`<img class="pf" src="/p/${p.photo}" alt="">` : p.avatar;
 const avatars = sel => h`<fieldset class="avs"><legend>Alege o figură</legend>${AVATARS.map((a, i) => h`<label><input type="radio" name="avatar" value="${a}" aria-label="Figura ${i + 1}: ${a}" ${a === sel ? 'checked' : ''}>${a}</label>`)}</fieldset>`;
 const pinField = (l = 'PIN (4–6 cifre)', hint = 'Îl folosești ca să intri de pe alt telefon.') => h`<label>${l}<input name="pin" inputmode="numeric" pattern="[0-9]{4,6}" minlength="4" maxlength="6" required autocomplete="off"><small>${hint}</small></label>`;
@@ -118,7 +134,7 @@ function renderStart() {
   const mode = startMode || (invite ? (standalone ? 'login' : 'join') : 'home');
   const back = h`<button class="btn wide" type="button" data-a="start" data-v="home">Înapoi</button>`;
   const codeField = invite ? h`<input type="hidden" name="code" value="${invite.code}">` : h`<label>Codul grupului<input name="code" required maxlength="12" autocapitalize="characters" autocomplete="off"><small>8 caractere, îl ai de la organizator.</small></label>`;
-  const head = invite ? h`<section class="card hero"><p class="mute">Ești invitat la</p><h1>${invite.name}</h1><p>${dateText(invite.date)}</p></section>` : h`<section class="card hero"><h1>Moșul Secret</h1><p class="mute">Extrageți nume, faceți liste și păstrați secretul.</p></section>`;
+  const head = h`<div class="top">${LIGHTS}${icon('mos')}${invite ? h`<p>Ești invitat la</p><h1>${ribbon(invite.name)}</h1><p>${dateText(invite.date)}</p>` : h`<h1>${ribbon('Moșul Secret')}</h1><p>Extrageți nume, faceți liste și păstrați secretul.</p>`}</div>`;
   const body = {
     home: h`<section class="card"><button class="btn main wide" data-a="start" data-v="create">Creează un grup</button><button class="btn wide" data-a="start" data-v="join">Am un cod de invitație</button><button class="btn wide" data-a="start" data-v="login">Am deja cont într-un grup</button>${groups.length ? h`<button class="btn wide" data-a="backgroup">Înapoi la ${mineNow()?.name || 'grup'}</button>` : ''}</section>`,
     create: h`<form class="card" data-f="create"><h2>Grup nou</h2><label>Numele grupului<input name="gname" maxlength="50" required placeholder="Crăciun în familie"></label><label>Data schimbului de cadouri<input type="date" name="date" min="${todayStr()}" required></label><div class="two"><label>Buget<input name="budget" inputmode="numeric" pattern="[0-9]*" placeholder="100"></label><label>Monedă<select name="currency"><option>lei</option><option>€</option></select></label></div><label>Unde vă vedeți<input name="place" maxlength="100"><small>Opțional</small></label><h2>Despre tine</h2>${nameField}${pinField()}${avatars('🎅')}${err}<button class="btn main">Creează grupul</button>${back}</form>`,
@@ -130,18 +146,24 @@ function renderStart() {
 }
 
 /* ---------- pages ---------- */
-const LIMIT = 'Timp limită de publicat dorințe: până pe 1 decembrie';
+/* The server refuses changes to a closed list; this only shows it. */
+const limit = () => {
+  const { lock: l, locked } = S.group; if (!l) return '';
+  const d = l.slice(0, 4) === todayStr().slice(0, 4) ? '1 decembrie' : dateText(l);
+  return h`<p class="limit">${icon('clopot')}<span>${locked ? h`<b>Listele s-au închis pe ${d}.</b> Nu se mai pot schimba.` : h`Lista se închide pe <b>${d}, ora 00:00</b>`}</span></p>`;
+};
 const row = (ic, t, sub, a, v, n) => h`<li><button class="go" data-a="${a}" data-v="${v}"><span class="f" aria-hidden="true">${ic}</span><span class="grow"><b>${t}</b>${sub ? h`<span class="mute">${sub}</span>` : ''}</span>${n ? h`<em aria-label="${n} necitite">${n}</em>` : ''}</button></li>`;
-const rows = (...r) => { r = r.flat().filter(Boolean); return r.length ? h`<section class="card tight"><ul class="list">${r}</ul></section>` : ''; };
+const rows = (...r) => titled('', ...r);
+const titled = (title, ...r) => { r = r.flat().filter(Boolean); return r.length ? h`<section class="card tight">${title}<ul class="list">${r}</ul></section>` : ''; };
 const plan = () => { const g = S.group; return `${dateText(g.date)}${g.place ? ' · ' + g.place : ''}${g.budget !== null ? ' · buget ' + money(g.budget) : ''}`; };
 const left = () => { const n = daysLeft(S.group.date); return n > 0 ? 'Mai ' + (n === 1 ? 'e ' : 'sunt ') + many(n, 'zi', 'zile') : n === 0 ? 'Astăzi e ziua!' : 'Schimbul a avut loc'; };
-const countdown = () => h`<section class="card count"><div><b>${left()}</b><p class="mute">${plan()}</p></div></section>`;
+const countdown = () => h`<section class="card count">${icon('glob')}<div><b>${left()}</b><p class="mute">${plan()}</p></div></section>`;
 const extras = w => h`${w.note ? h`<p class="mute">${w.note}</p>` : ''}${/^https?:/.test(w.url) ? h`<a href="${w.url}" target="_blank" rel="noopener noreferrer">Vezi în magazin</a>` : ''}`;
 const thumb = w => w.photo ? h`<button class="ph" data-a="photo" data-v="${w.photo}" aria-label="Mărește poza: ${w.title}"><img src="/p/${w.photo}" alt="" loading="lazy"></button>` : '';
-const meta = w => w.top || w.price !== null ? h`<span class="mute">${w.top ? h`<i class="pill">Cel mai dorit</i> ` : ''}${money(w.price)}</span>` : '';
+const meta = w => w.top || w.price !== null ? h`<span class="mute">${w.top ? h`<i class="pill">${icon('stea')}Cel mai dorit</i> ` : ''}${money(w.price)}</span>` : '';
 const about = p => p.sizes || p.dislikes ? h`<div class="about">${p.sizes ? h`<p><b>Mărimi:</b> ${p.sizes}</p>` : ''}${p.dislikes ? h`<p><b>Nu își dorește:</b> ${p.dislikes}</p>` : ''}</div>` : '';
 /* A list other people wrote, without boxes. */
-const plain = l => h`<ul class="paper">${l.map(w => h`<li><div class="grow"><b>${w.title}</b>${meta(w)}${extras(w)}</div>${thumb(w)}</li>`)}</ul>`;
+const plain = l => h`<ul class="paper">${l.map(w => h`<li>${icon(w.top ? 'stea' : 'acadea')}<div class="grow"><b>${w.title}</b>${meta(w)}${extras(w)}</div>${thumb(w)}</li>`)}</ul>`;
 /* My person's list. The ticks reach this phone only; nobody else is ever sent them. */
 function checklist() {
   const p = S.match.person, t = S.match.ticks || {}, gone = Object.keys(t).filter(k => k !== 'alt' && !p.wishes.some(w => w.id === k));
@@ -150,36 +172,37 @@ function checklist() {
 }
 function home() {
   const g = S.group, m = S.match, out = [], un = m?.unread || 0, us = S.santa?.unread || 0, live = g.status === 'drawn';
-  if (live && un) out.push(h`<button class="news" data-a="chat" data-v="mine"><span class="grow"><b>${m.locked ? 'Persoana ta' : m.person?.name || 'Persoana ta'} ți-a răspuns</b><span>Apasă ca să citești</span></span></button>`);
-  if (live && us) out.push(h`<button class="news" data-a="chat" data-v="santa"><span class="grow"><b>Moșul tău Secret ți-a scris</b><span>Apasă ca să citești</span></span></button>`);
+  if (live && daysLeft(g.date) === 0) out.push(h`<section class="card hero yay">${icon('clopot')}<div class="grow"><h1>Astăzi e ziua!</h1><p>Nu uita cadoul!</p></div></section>`);
+  if (live && un) out.push(h`<button class="news" data-a="chat" data-v="mine">${icon('mesaje')}<span class="grow"><b>${m.locked ? 'Persoana ta' : m.person?.name || 'Persoana ta'} ți-a răspuns</b><span>Apasă ca să citești</span></span></button>`);
+  if (live && us) out.push(h`<button class="news" data-a="chat" data-v="santa">${icon('mos')}<span class="grow"><b>Moșul tău Secret ți-a scris</b><span>Apasă ca să citești</span></span></button>`);
   if (g.status === 'ended') out.push(finale());
   else if (g.status === 'open') {
     const n = S.members.length;
-    out.push(h`<section class="card hero"><h1>${S.me.admin ? (n < 3 ? 'Cheamă-ți oamenii' : 'Sunteți gata?') : 'Urmează extragerea'}</h1><p class="mute">${many(n, 'persoană', 'persoane')} în grup.${n < 3 ? ' E nevoie de cel puțin 3.' : ''} ${S.me.admin ? '' : 'Organizatorul o pornește când a venit toată lumea.'}</p>${S.me.admin && n >= 3 ? h`<button class="btn main" data-a="predraw">Fă extragerea</button>` : ''}<button class="btn" data-a="share">Trimite invitația</button></section>`);
+    out.push(h`<section class="card hero">${icon(n < 3 ? 'mesaje' : 'lista')}<h1>${S.me.admin ? (n < 3 ? 'Cheamă-ți oamenii' : 'Sunteți gata?') : 'Urmează extragerea'}</h1><p class="mute">${many(n, 'persoană', 'persoane')} în grup.${n < 3 ? ' E nevoie de cel puțin 3.' : ''} ${S.me.admin ? '' : 'Organizatorul o pornește când a venit toată lumea.'}</p>${S.me.admin && n >= 3 ? h`<button class="btn main" data-a="predraw">Fă extragerea</button>` : ''}<button class="btn" data-a="share">Trimite invitația</button></section>`);
     if (g.avoidLast && !(S.me.lastYear && g.round > 1)) {
       out.push(h`<section class="card"><h2>Pe cine ai avut anul trecut?</h2><p class="mute">Încercăm să nu primești aceeași persoană. Răspunsul îl vezi doar tu.</p><label>Persoana de anul trecut<select data-c="lastyear"><option value="">Nu am participat / nu e în grup</option>${S.members.filter(x => x.id !== S.me.id).map(x => h`<option value="${x.id}" ${x.id === S.me.lastYear ? 'selected' : ''}>${x.name}</option>`)}</select></label></section>`);
     }
-  } else if (!m) out.push(h`<section class="card hero"><h1>Ai venit după extragere</h1><p class="mute">${S.me.admin ? 'Include persoanele noi din pagina Grup.' : 'Organizatorul te poate include fără să refacă toată extragerea.'}</p></section>`);
-  else if (!m.revealed) out.push(h`<section class="card hero"><h1>Cadoul tău te așteaptă</h1><p class="mute">Ai grijă să nu se uite nimeni pe ecran.</p><button class="gift" data-a="reveal" aria-label="Deschide cadoul"><i class="bow"></i><i class="lid"></i><i class="box"></i></button><p>Atinge cadoul ca să afli pe cine ai.</p></section>`);
+  } else if (!m) out.push(h`<section class="card hero">${icon('mos')}<h1>Ai venit după extragere</h1><p class="mute">${S.me.admin ? 'Include persoanele noi din pagina Grup.' : 'Organizatorul te poate include fără să refacă toată extragerea.'}</p></section>`);
+  else if (!m.revealed) out.push(h`<section class="open1"><h1>Cadoul tău te așteaptă</h1><p>Ai grijă să nu se uite nimeni pe ecran.</p><button class="gift" data-a="reveal" aria-label="Deschide cadoul"><img class="box" src="/img/cadou.png" alt=""><img class="lid" src="/img/cadou.png" alt=""></button><p class="tap">Atinge cadoul</p></section>`);
   if (live && m?.locked) out.push(lockCard()); else if (live && m?.revealed) out.push(person());
   if (!(live && m?.revealed)) out.push(countdown());
-  if (live && S.me.admin && m && daysLeft(g.date) <= 0) out.push(h`<section class="card"><h2>Marea dezvăluire</h2><p class="mute">Pornește-o după ce s-au dat toate cadourile. Toată lumea va vedea toate perechile.</p><button class="btn main" data-a="prefinale">Dezvăluie Moșii</button></section>`);
+  if (live && S.me.admin && m && daysLeft(g.date) <= 0) out.push(h`<section class="card"><h2>${icon('caciula')}Marea dezvăluire</h2><p class="mute">Pornește-o după ce s-au dat toate cadourile. Toată lumea va vedea toate perechile.</p><button class="btn main" data-a="prefinale">Dezvăluie Moșii</button></section>`);
   const n = S.me.wishes.length;
-  out.push(rows(g.status !== 'ended' && row(icon('lista'), 'Lista mea', n ? `Ai scris ${many(n, 'dorință', 'dorințe')}` : 'E goală. Scrie ce îți dorești', 'lists', 'mine'),
+  out.push(rows(g.status !== 'ended' && row(icon('soseta'), 'Lista mea', n ? `Ai scris ${many(n, 'dorință', 'dorințe')}` : g.locked ? 'Listele s-au închis' : 'E goală. Scrie ce îți dorești', 'lists', 'mine'),
     live && m && row(icon('mos'), 'Cine e Moșul meu?', S.guess ? `Crezi că e ${S.members.find(x => x.id === S.guess)?.name || 'cineva'}` : 'Încearcă să ghicești', 'guess'), setup()));
   return out;
 }
-const lockCard = () => h`<section class="tag"><p class="mute">Tu faci cadou pentru</p><div class="face" aria-hidden="true">${icon('lacat')}</div><h1 class="who">Ascuns</h1><p>Pune PIN-ul ca să vezi persoana și lista ei.</p><button class="btn main" data-a="preunlock">Arată persoana</button><p class="when"><b>${left()}</b> · ${plan()}</p></section>`;
+const lockCard = () => h`<section class="tag"><p class="mute">Tu faci cadou pentru</p><div class="face" aria-hidden="true"><span class="wr"><span>${icon('lacat')}</span></span></div><h1 class="who">Ascuns</h1><p>Pune PIN-ul ca să vezi persoana și lista ei.</p><button class="btn main" data-a="preunlock">Arată persoana</button><p class="when">${icon('glob')}<span><b>${left()}</b> · ${plan()}</span></p></section>`;
 function person() {
   const p = S.match.person, g = S.match.gift;
-  return [h`<section class="tag side"><div class="face" aria-hidden="true">${face(p)}</div><div class="grow"><p class="mute">Tu faci cadou pentru</p><h1 class="who">${p.name}</h1><button class="link" data-a="hide">${icon('lacat')} Ascunde</button>${S.match.hidden ? h`<button class="link" data-a="unhide">Nu mai cere PIN-ul</button>` : ''}</div><p class="when"><b>${left()}</b> · ${plan()}</p></section>`,
-    h`<section class="card list1"><h2>Ce își dorește ${p.name}</h2><p class="mute">Bifează ce ai cumpărat. Doar tu vezi bifele.</p>${checklist()}${about(p)}<button class="btn main" data-a="chat" data-v="mine">${icon('mesaje')} Întreabă ceva în secret</button><button class="link" data-a="giftnote">${g.note || g.spent !== null ? h`Notițele mele: ${[g.note, g.spent !== null && money(g.spent)].filter(Boolean).join(' · ')}${g.spent !== null && S.group.budget !== null && g.spent > S.group.budget ? h` <i class="pill">peste buget</i>` : ''}` : 'Scrie o notiță doar pentru tine'}</button></section>`];
+  return [h`<section class="tag side"><div class="face" aria-hidden="true">${wreath(p)}</div><div class="grow"><p class="mute">Tu faci cadou pentru</p><h1 class="who">${p.name}</h1><button class="link" data-a="hide">${icon('lacat')} Ascunde</button>${S.match.hidden ? h`<button class="link" data-a="unhide">Nu mai cere PIN-ul</button>` : ''}</div><p class="when">${icon('glob')}<span><b>${left()}</b> · ${plan()}</span></p></section>`,
+    h`<section class="card list1"><h2>${icon('soseta')}Ce își dorește ${p.name}</h2><p class="mute">Bifează ce ai cumpărat. Doar tu vezi bifele.</p>${checklist()}${about(p)}<button class="btn main" data-a="chat" data-v="mine">Întreabă ceva în secret</button><button class="link" data-a="giftnote">${g.note || g.spent !== null ? h`Notițele mele: ${[g.note, g.spent !== null && money(g.spent)].filter(Boolean).join(' · ')}${g.spent !== null && S.group.budget !== null && g.spent > S.group.budget ? h` <i class="pill">peste buget</i>` : ''}` : 'Scrie o notiță doar pentru tine'}</button></section>`];
 }
 function finale() {
   const f = S.finale, me = f.find(x => x.toMe), right = f.filter(x => x.right);
-  return [me ? h`<section class="tag"><p class="mute">Moșul tău Secret a fost</p><div class="face" aria-hidden="true">${face(me.giver)}</div><h1 class="who">${me.giver.name}</h1><p>${me.right ? 'Ai ghicit!' : me.guessed ? `Tu bănuiai: ${me.guessed}.` : ''}</p></section>` : '',
-    h`<section class="card"><h2>Toate perechile</h2><p class="mute">${right.length ? `Au ghicit: ${right.map(x => x.receiver.name).join(', ')}.` : 'Nimeni nu și-a ghicit Moșul.'}</p><ul class="list">${f.map(x => h`<li><span class="f" aria-hidden="true">${face(x.giver)}</span><span class="grow"><b>${x.giver.name}</b> pentru <b>${x.receiver.name}</b></span></li>`)}</ul></section>`,
-    S.me.admin ? h`<section class="card"><h2>La anul, din nou?</h2><p class="mute">Grupul și listele rămân. Perechile de acum vor fi evitate.</p><button class="btn main" data-a="newround">Începe o rundă nouă</button></section>` : ''];
+  return [me ? h`<section class="tag"><p class="mute">Moșul tău Secret a fost</p><div class="face" aria-hidden="true">${wreath(me.giver)}</div><h1 class="who">${me.giver.name}</h1><p>${me.right ? 'Ai ghicit!' : me.guessed ? `Tu bănuiai: ${me.guessed}.` : ''}</p></section>` : '',
+    h`<section class="card"><h2>${icon('lista')}Toate perechile</h2><p class="mute">${right.length ? `Au ghicit: ${right.map(x => x.receiver.name).join(', ')}.` : 'Nimeni nu și-a ghicit Moșul.'}</p><ul class="list">${f.map(x => h`<li><span class="f" aria-hidden="true">${wreath(x.giver)}</span><span class="grow"><b>${x.giver.name}</b> pentru <b>${x.receiver.name}</b></span></li>`)}</ul></section>`,
+    S.me.admin ? h`<section class="card"><h2>${icon('acasa')}La anul, din nou?</h2><p class="mute">Grupul și listele rămân. Perechile de acum vor fi evitate.</p><button class="btn main" data-a="newround">Începe o rundă nouă</button></section>` : ''];
 }
 function setup() {
   const canPush = 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
@@ -188,44 +211,45 @@ function setup() {
 }
 function lists() {
   const l = S.me.wishes, seg = h`<div class="seg two">${[['mine', 'Lista mea'], ['all', 'Ale celorlalți']].map(([k, t]) => h`<button data-a="lists" data-v="${k}" aria-pressed="${String(listSide === k)}">${t}</button>`)}</div>`;
-  if (listSide === 'all') return [seg, S.members.length > 1 ? rows(S.members.filter(m => m.id !== S.me.id).map(m => row(face(m), m.name, m.list ? many(m.list, 'dorință', 'dorințe') : 'Nicio dorință încă', 'seelist', m.id))) : h`<p class="mute">Încă nu a mai intrat nimeni în grup.</p>`];
-  return [seg, h`<section class="card list1"><h2>Lista mea</h2><p class="limit">${LIMIT}</p>${l.length ? h`<ul class="paper">${l.map(w => h`<li><button class="own" data-a="editwish" data-v="${w.id}" aria-label="Modifică: ${w.title}"><span class="grow"><b>${w.title}</b>${meta(w)}</span><span class="ed">Modifică</span></button>${thumb(w)}</li>`)}</ul>` : h`<p>Încă nu ai scris nimic.</p>`}<button class="btn main" data-a="addwish">Adaugă o dorință</button><p class="mute">O vede tot grupul.</p></section>`,
-    h`<section class="card"><h2>Bine de știut</h2><p><b>Mărimi:</b> ${S.me.sizes || 'nu ai scris'}</p><p><b>Te rog, fără:</b> ${S.me.dislikes || 'nu ai scris'}</p><button class="btn" data-a="profile">Modifică</button></section>`];
+  if (listSide === 'all') return [seg, S.members.length > 1 ? rows(S.members.filter(m => m.id !== S.me.id).map(m => row(wreath(m), m.name, m.list ? many(m.list, 'dorință', 'dorințe') : 'Nicio dorință încă', 'seelist', m.id))) : h`<p class="mute">Încă nu a mai intrat nimeni în grup.</p>`];
+  const shut = S.group.locked, body = w => h`${icon(w.top ? 'stea' : 'acadea')}<span class="grow"><b>${w.title}</b>${meta(w)}${shut ? '' : h`<span class="ed">Modifică</span>`}</span>`;
+  return [seg, h`<section class="card list1"><h2>${icon('soseta')}Lista mea</h2>${limit()}${l.length ? h`<ul class="paper">${l.map(w => h`<li>${shut ? h`<div class="own">${body(w)}</div>` : h`<button class="own" data-a="editwish" data-v="${w.id}" aria-label="Modifică: ${w.title}">${body(w)}</button>`}${thumb(w)}</li>`)}</ul>` : h`<p>${shut ? 'Nu ai scris nimic.' : 'Încă nu ai scris nimic.'}</p>`}${shut ? '' : h`<button class="btn main" data-a="addwish">Adaugă o dorință</button>`}<p class="mute">O vede tot grupul.</p></section>`,
+    h`<section class="card"><h2>${icon('data')}Bine de știut</h2><p><b>Mărimi:</b> ${S.me.sizes || 'nu ai scris'}</p><p><b>Te rog, fără:</b> ${S.me.dislikes || 'nu ai scris'}</p>${shut ? '' : h`<button class="btn" data-a="profile">Modifică</button>`}</section>`];
 }
 const talks = () => ({ mine: !!S.match?.revealed, santa: !!S.santa });
 const inTalk = () => tab === 'mesaje' && S.group.status !== 'open' && !!chatSide && talks()[chatSide] && !(chatSide === 'mine' && S.match.locked);
 function chat() {
   const can = talks(), last = k => { const m = S.chat[k].at(-1); return m ? (m.mine ? 'Tu: ' : '') + m.text : 'Niciun mesaj încă'; };
-  if (S.group.status === 'open' || (!can.mine && !can.santa)) return h`<section class="card"><h2>Mesaje secrete</h2><p class="mute">După extragere poți vorbi aici cu persoana ta, fără să afle cine ești, și cu Moșul tău Secret.</p></section>`;
-  return [h`<h1>Mesaje</h1>`, rows(
-    can.mine && (S.match.locked ? row(icon('lacat'), 'Persoana mea', 'Ascunsă. Pune PIN-ul ca s-o vezi', 'preunlock', '', S.match.unread) : row(face(S.match.person), S.match.person.name, last('mine'), 'chat', 'mine', S.match.unread)),
+  if (S.group.status === 'open' || (!can.mine && !can.santa)) return h`<section class="card"><h2>${icon('mesaje')}Mesaje secrete</h2><p class="mute">După extragere poți vorbi aici cu persoana ta, fără să afle cine ești, și cu Moșul tău Secret.</p></section>`;
+  return [titled(h`<h2>${icon('mesaje')}Mesaje</h2>`,
+    can.mine && (S.match.locked ? row(icon('lacat'), 'Persoana mea', 'Ascunsă. Pune PIN-ul ca s-o vezi', 'preunlock', '', S.match.unread) : row(wreath(S.match.person), S.match.person.name, last('mine'), 'chat', 'mine', S.match.unread)),
     can.santa && row(icon('mos'), 'Moșul meu Secret', last('santa'), 'chat', 'santa', S.santa.unread)),
     h`<p class="mute">Persoana ta nu știe că îi scrii tu. Nici tu nu știi cine e Moșul tău.</p>`];
 }
 function talk() {
   const mine = chatSide === 'mine', list = S.chat[chatSide];
-  return h`<header><div class="in"><button class="back" data-a="tab" data-v="mesaje" aria-label="Înapoi la mesaje"></button><span class="av" aria-hidden="true">${mine ? face(S.match.person) : icon('mos')}</span><div class="grow"><b>${mine ? S.match.person.name : 'Moșul meu Secret'}</b><span>${mine ? 'Te vede ca „Moșul tău Secret”' : 'Știe că îi scrii tu, dar tu nu știi cine e'}</span></div></div></header><main class="chat">${list.length ? list.map(m => h`<div class="m ${m.mine ? 'me' : ''}">${m.text}<time>${when(m.at)}</time></div>`) : h`<p class="mute">Niciun mesaj încă. Scrie primul.</p>`}</main><form class="send" data-f="message"><input name="text" maxlength="1000" required autocomplete="off" aria-label="Mesaj" placeholder="Scrie un mesaj"><button class="btn main">Trimite</button></form>`;
+  return h`<header><div class="in"><button class="back" data-a="tab" data-v="mesaje" aria-label="Înapoi la mesaje"></button><span class="${mine ? 'av' : 'hat'}" aria-hidden="true">${mine ? wreath(S.match.person) : icon('mos')}</span><div class="grow"><b>${mine ? S.match.person.name : 'Moșul meu Secret'}</b><span>${mine ? 'Te vede ca „Moșul tău Secret”' : 'Știe că îi scrii tu, dar tu nu știi cine e'}</span></div></div></header><main class="chat">${list.length ? list.map(m => h`<div class="m ${m.mine ? 'me' : ''}">${m.text}<time>${when(m.at)}</time></div>`) : h`<p class="mute">Niciun mesaj încă. Scrie primul.</p>`}</main><form class="send" data-f="message"><input name="text" maxlength="1000" required autocomplete="off" aria-label="Mesaj" placeholder="Scrie un mesaj"><button class="btn main">Trimite</button></form>`;
 }
 function groupPage() {
   const g = S.group, ad = S.me.admin, nm = id => S.members.find(m => m.id === id)?.name, wait = S.members.filter(m => m.waiting), ex = (S.exclusions || []).filter(([a, b]) => nm(a) && nm(b));
   return [
     wait.length && ad ? h`<section class="card warn"><h2>${wait.map(m => m.name).join(', ')} așteaptă să intre în extragere</h2><p class="mute">Schimbăm cât mai puține perechi. Cine primește altă persoană e anunțat.</p><button class="btn" data-a="include">Include în extragere</button></section>` : '',
-    h`<div class="row"><h2 class="grow">${many(S.members.length, 'persoană', 'persoane')}</h2>${g.status !== 'ended' ? h`<button class="btn small" data-a="share">Invită</button>` : ''}</div>`,
-    rows(S.members.map(m => row(face(m), m.name + (m.id === S.me.id ? ' (tu)' : ''), [m.admin && 'organizator', m.waiting && 'așteaptă extragerea', m.list ? many(m.list, 'dorință', 'dorințe') : 'nicio dorință încă', ad && g.status === 'drawn' && !m.waiting && !m.revealed && 'nu a deschis cadoul'].filter(Boolean).join(' · '), m.id === S.me.id ? 'lists' : 'seelist', m.id === S.me.id ? 'mine' : m.id))),
+    titled(h`<div class="row"><h2 class="grow">${icon('grup')}${many(S.members.length, 'persoană', 'persoane')}</h2>${g.status !== 'ended' ? h`<button class="btn small" data-a="share">Invită</button>` : ''}</div>`,
+      S.members.map(m => row(wreath(m), m.name + (m.id === S.me.id ? ' (tu)' : ''), [m.admin && 'organizator', m.waiting && 'așteaptă extragerea', m.list ? many(m.list, 'dorință', 'dorințe') : 'nicio dorință încă', ad && g.status === 'drawn' && !m.waiting && !m.revealed && 'nu a deschis cadoul'].filter(Boolean).join(' · '), m.id === S.me.id ? 'lists' : 'seelist', m.id === S.me.id ? 'mine' : m.id))),
     ad ? h`<p class="mute">Nici tu, ca organizator, nu vezi în aplicație cine pe cine are.</p>` : '',
-    ad && g.status === 'open' ? h`<section class="card"><h2>Cine nu se poate extrage</h2><p class="mute">De exemplu, cuplurile. Regula merge în ambele sensuri.</p>${ex.length ? h`<ul class="list">${ex.map(([a, b]) => h`<li><span class="grow">${nm(a)} și ${nm(b)}</span><button class="btn small" data-a="unex" data-v="${a}|${b}" aria-label="Scoate regula ${nm(a)} și ${nm(b)}">Scoate</button></li>`)}</ul>` : ''}${S.members.length > 2 ? h`<button class="btn" data-a="addex">Adaugă o regulă</button>` : ''}</section>` : '',
-    h`<h2>Despre grup</h2>`,
+    ad && g.status === 'open' ? h`<section class="card"><h2>${icon('caciula')}Cine nu se poate extrage</h2><p class="mute">De exemplu, cuplurile. Regula merge în ambele sensuri.</p>${ex.length ? h`<ul class="list">${ex.map(([a, b]) => h`<li><span class="grow">${nm(a)} și ${nm(b)}</span><button class="btn small" data-a="unex" data-v="${a}|${b}" aria-label="Scoate regula ${nm(a)} și ${nm(b)}">Scoate</button></li>`)}</ul>` : ''}${S.members.length > 2 ? h`<button class="btn" data-a="addex">Adaugă o regulă</button>` : ''}</section>` : '',
     rows(row(icon('data'), 'Data, locul și bugetul', plan(), 'details'), row(icon('clopot'), 'Activitate', S.events[0]?.text, 'activity'), row(icon('setari'), 'Setări', 'Notificări, PIN, ieși din grup', 'settings'))];
 }
 function render() {
   if (!S || !cur) return;
   const old = $('.send input'), keep = old && { v: old.value, f: document.activeElement === old, s: chatSide }, y = scrollY;
   const n = (S.match?.unread || 0) + (S.santa?.unread || 0), tabs = [['acasa', 'Acasă'], ['lista', 'Liste'], ['mesaje', 'Mesaje'], ['grup', 'Grup']];
-  document.body.classList.toggle('conv', inTalk());
+  document.body.classList.toggle('conv', inTalk()); document.body.classList.toggle('party', party());
+  const pk = cur + S.group.status + S.group.date; if (party() && partied !== pk && tab === 'acasa') { partied = pk; setTimeout(rain, 300); }
   if (inTalk()) app.innerHTML = h`${offline ? h`<div class="off" role="status">Fără internet. Vezi ultima versiune salvată.</div>` : ''}${talk()}`;
   else {
   const page = { acasa: home, lista: lists, mesaje: chat, grup: groupPage }[tab]();
-  app.innerHTML = h`${offline ? h`<div class="off" role="status">Fără internet. Vezi ultima versiune salvată.</div>` : ''}<header><div class="in"><button class="sw" data-a="switch" aria-label="Schimbă grupul, acum: ${S.group.name}"><b>${S.group.name} ▾</b></button><button class="av" data-a="profile" aria-label="Profilul meu">${face(S.me)}</button></div></header><main>${page}</main><nav aria-label="Pagini"><div class="in">${tabs.map(([k, t]) => h`<button data-a="tab" data-v="${k}" ${tab === k ? new Raw('aria-current="page"') : ''}><span aria-hidden="true">${icon(k)}</span>${t}${k === 'mesaje' && n ? h`<em aria-label="${n} necitite">${n}</em>` : ''}</button>`)}</div></nav>`;
+  app.innerHTML = h`${offline ? h`<div class="off" role="status">Fără internet. Vezi ultima versiune salvată.</div>` : ''}<header>${LIGHTS}<div class="in"><button class="sw" data-a="switch" aria-label="Schimbă grupul, acum: ${S.group.name}">${ribbon(S.group.name)}</button><button class="av" data-a="profile" aria-label="Profilul meu">${wreath(S.me)}</button></div></header><main>${page}</main><nav aria-label="Pagini"><div class="in">${tabs.map(([k, t]) => h`<button data-a="tab" data-v="${k}" ${tab === k ? new Raw('aria-current="page"') : ''}><span aria-hidden="true">${icon(k)}</span>${t}${k === 'mesaje' && n ? h`<em aria-label="${n} necitite">${n}</em>` : ''}</button>`)}</div></nav>`;
   }
   const box = $('.chat'); if (box) { box.scrollTop = box.scrollHeight; const i = $('.send input'); if (keep && keep.s === chatSide) { i.value = keep.v; if (keep.f) i.focus({ preventScroll: true }); } markRead(); }
   scrollTo(0, y);
@@ -291,13 +315,14 @@ const act = {
   photo: v => show(h`<div><img class="big" src="/p/${v}" alt="Poza dorinței">${close}</div>`),
   switch: () => show(h`<div><h2>Grupurile mele</h2>${groups.map(g => h`<button class="btn wide ${g.id === cur ? 'main' : ''}" data-a="go" data-v="${g.id}">${g.name}</button>`)}<button class="btn wide" data-a="another">Alt grup</button>${close}</div>`),
   go(v) { dlg.close(); if (v !== cur) switchTo(v); }, another() { dlg.close(); startMode = 'home'; invite = null; S = null; renderStart(); },
-  async reveal(v, el) { el.disabled = true; el.classList.add('open'); try { await Promise.all([new Promise(r => setTimeout(r, 650)), raw('POST', 'reveal', {}, mineNow().token)]).then(([, j]) => { writes++; accept(j, cur); }); $('.tag')?.classList.add('pop'); scrollTo(0, 0); } catch (e) { el.disabled = false; el.classList.remove('open'); throw e; } },
+  async reveal(v, el) { el.disabled = true; el.classList.add('open'); burst(el, 26, 190); try { await Promise.all([new Promise(r => setTimeout(r, 650)), raw('POST', 'reveal', {}, mineNow().token)]).then(([, j]) => { writes++; accept(j, cur); }); $('.tag')?.classList.add('pop'); scrollTo(0, 0); rain(); } catch (e) { el.disabled = false; el.classList.remove('open'); throw e; } },
   hide() { if (S.match.hidden) { relock(); scrollTo(0, 0); return; } show(h`<form data-f="hide"><h2>Ascunzi persoana?</h2><p>Numele, lista, bifele, notițele și conversația cu ea se văd doar cu PIN-ul tău. Se ascund din nou când ieși din aplicație sau după 10 minute.</p>${pinField('PIN-ul tău', '')}${err}<button class="btn main">Ascunde</button><button class="btn" type="button" data-a="close">Renunță</button></form>`); },
   preunlock: () => show(h`<form data-f="unlock"><h2>Pune PIN-ul</h2><p class="mute">Ai grijă să nu se uite nimeni pe ecran.</p>${pinField('PIN-ul tău', '')}${err}<button class="btn main">Arată persoana</button><button class="btn" type="button" data-a="close">Renunță</button></form>`),
   async unhide() { await call('POST', 'hide', { on: false }); unlock = null; toast('Persoana se vede din nou fără PIN.'); },
   async tick(v, el) {
     const g = mineNow(), on = el.getAttribute('aria-checked') !== 'true', before = ticking.get(v), job = { g: g.id, on, title: S.match.person.wishes.find(w => w.id === v)?.title ?? S.match.ticks?.[v] ?? '' };
-    ticking.set(v, job); writes++; drawTicks(v, dlg.contains(el));
+    ticking.set(v, job); writes++; const inDlg = dlg.contains(el); drawTicks(v, inDlg);
+    if (on) { const x = [...(inDlg ? dlg : app).querySelectorAll('.tick')].find(x => x.dataset.v === v); if (x) burst($('.bx', x)); }
     const last = () => ticking.get(v) === job;
     // Same line tapped again: wait for the earlier answer and send only the latest choice.
     job.sent = (async () => { await before?.sent.catch(() => {}); if (last()) await raw('PUT', 'tick', { id: v, on }, g.token); })();
@@ -315,8 +340,8 @@ const act = {
     const { person: p } = await raw('GET', 'list/' + v, null, mineNow().token);
     show(h`<div><div class="pic"><span id="pv">${face(p)}</span><h2 class="grow">Lista: ${p.name}</h2></div>${S.group.status === 'drawn' && S.match?.person?.id === v ? h`<p class="mute">Bifează ce ai cumpărat. Doar tu vezi bifele.</p>${checklist()}` : p.wishes.length ? plain(p.wishes) : h`<p class="mute">Nicio dorință încă.</p>`}${about(p)}${S.me.admin ? h`<button class="btn wide" data-a="member" data-v="${v}">Opțiuni pentru ${p.name}</button>` : ''}${close}</div>`);
   },
-  profile: () => show(h`<div><form data-f="profile"><h2>Profilul meu</h2><div class="pic"><span id="pv">${face(S.me)}</span><label class="grow">Poza de profil<input type="file" name="photo" accept="image/*" data-c="pic"><small>O vede tot grupul, în locul figurii.</small></label></div>${S.me.photo ? h`<label class="chk"><input type="checkbox" name="removePhoto">Scoate poza actuală</label>` : ''}<label>Numele tău<input name="name" maxlength="30" required autocomplete="given-name" value="${S.me.name}"><small>Cu numele acesta intri și de pe alt telefon. Grupul vede în Activitate că l-ai schimbat.</small></label>${avatars(S.me.avatar)}<label>Mărimi<input name="sizes" maxlength="200" value="${S.me.sizes}" placeholder="Tricou M, pantofi 41"></label><label>Te rog, fără<textarea name="dislikes" maxlength="500" placeholder="Alergii, lucruri pe care le ai deja">${S.me.dislikes}</textarea></label>${err}<button class="btn main">Salvează</button></form><form data-f="pin">${S.match?.hidden ? h`<label>PIN-ul actual<input name="old" inputmode="numeric" pattern="[0-9]{4,6}" maxlength="6" required autocomplete="off"></label>` : ''}${pinField('Schimbă PIN-ul', '')}${err}<button class="btn">Schimbă PIN-ul</button></form>${close}</div>`),
-  async predraw() { const c = await call('POST', 'admin/check'); if (!c.ok) return ask0('Nu se poate încă', c.text); const no = S.members.filter(m => !m.wishes).length; ask('Facem extragerea?', `${c.text} Participă ${many(S.members.length, 'persoană', 'persoane')}.${no ? ` ${many(no, 'persoană nu are', 'persoane nu au')} încă listă, dar o pot completa și după.` : ''}`, 'draw', 'Fă extragerea'); },
+  profile: () => show(h`<div><form data-f="profile"><h2>Profilul meu</h2><div class="pic"><span id="pv">${face(S.me)}</span><label class="grow">Poza de profil<input type="file" name="photo" accept="image/*" data-c="pic"><small>O vede tot grupul, în locul figurii.</small></label></div>${S.me.photo ? h`<label class="chk"><input type="checkbox" name="removePhoto">Scoate poza actuală</label>` : ''}<label>Numele tău<input name="name" maxlength="30" required autocomplete="given-name" value="${S.me.name}"><small>Cu numele acesta intri și de pe alt telefon. Grupul vede în Activitate că l-ai schimbat.</small></label>${avatars(S.me.avatar)}${S.group.locked ? '' : h`<label>Mărimi<input name="sizes" maxlength="200" value="${S.me.sizes}" placeholder="Tricou M, pantofi 41"></label><label>Te rog, fără<textarea name="dislikes" maxlength="500" placeholder="Alergii, lucruri pe care le ai deja">${S.me.dislikes}</textarea></label>`}${err}<button class="btn main">Salvează</button></form><form data-f="pin">${S.match?.hidden ? h`<label>PIN-ul actual<input name="old" inputmode="numeric" pattern="[0-9]{4,6}" maxlength="6" required autocomplete="off"></label>` : ''}${pinField('Schimbă PIN-ul', '')}${err}<button class="btn">Schimbă PIN-ul</button></form>${close}</div>`),
+  async predraw() { const c = await call('POST', 'admin/check'); if (!c.ok) return ask0('Nu se poate încă', c.text); const no = S.members.filter(m => !m.wishes).length; ask('Facem extragerea?', `${c.text} Participă ${many(S.members.length, 'persoană', 'persoane')}.${no ? ` ${many(no, 'persoană nu are', 'persoane nu au')} încă listă${S.group.locked ? '' : ', dar o pot completa și după'}.` : ''}`, 'draw', 'Fă extragerea'); },
   async draw() { await call('POST', 'admin/draw'); tab = 'acasa'; done('Gata! Fiecare își poate deschide cadoul.'); render(); scrollTo(0, 0); },
   async include() { await call('POST', 'admin/include'); toast('Persoanele noi au intrat în extragere.'); },
   precancel: () => ask('Anulezi extragerea?', 'Se șterg toate perechile, mesajele anonime, bănuielile și notițele despre cadouri. Listele de dorințe rămân.', 'cancel', 'Anulează extragerea'), async cancel() { await call('POST', 'admin/cancel'); done('Extragerea a fost anulată.'); },
@@ -372,7 +397,7 @@ async function openUrl(u) {
   if (mineNow()) switchTo(cur); else { cur = null; if (groups[0]) switchTo(groups[0].id); else renderStart(); }
 }
 fit(); addEventListener('resize', fit); addEventListener('pageshow', fit); addEventListener('focusout', () => setTimeout(fit, 400));
-$('#snow').innerHTML = '<i></i>'.repeat(9);
+$('#snow').innerHTML = '<i></i>'.repeat(18);
 if ('serviceWorker' in navigator) { navigator.serviceWorker.register('/sw.js').catch(() => {}); navigator.serviceWorker.addEventListener('message', e => { if (e.data?.url) openUrl(e.data.url); }); }
 navigator.storage?.persist?.().catch?.(() => {});
 document.addEventListener('visibilitychange', () => { if (document.hidden) relock(); else if (S) refresh(); });

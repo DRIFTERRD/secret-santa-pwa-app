@@ -31,6 +31,13 @@ function dateOf(v) {
   return v;
 }
 const futureDate = v => { if (dateOf(v) < today()) throw new Err('Data schimbului de cadouri nu poate fi în trecut.'); return v; };
+/* Lists close at 00:00 on the 1 December before the exchange. Not for exchanges far from Christmas, nor for a round that began after that day. */
+export const lockDay = g => {
+  const [y, m] = g.event_date.split('-').map(Number), d = m === 12 ? `${y}-12-01` : m === 1 ? `${y - 1}-12-01` : null;
+  return d && g.started < d ? d : null;
+};
+const isLocked = (g, day = today()) => { const d = lockDay(g); return !!d && day >= d; };
+const openLists = g => need(!isLocked(g), 'Listele s-au închis pe 1 decembrie. Nu se mai pot schimba.');
 function groupFields(b) {
   return { name: str(b.name, 50, 'Numele grupului', true), budget: int(b.budget, 'Buget'), currency: ['lei', '€'].includes(b.currency) ? b.currency : 'lei', place: str(b.place, 100, 'Locul') };
 }
@@ -115,7 +122,7 @@ async function state(db, me, g, unlocked) {
   const a = mine[0], ended = g.status === 'ended', locked = !!(a && a.revealed_at && a.hidden && !unlocked && !ended), open = a && a.revealed_at && !locked, admin = !!me.is_admin;
   const active = mem.filter(m => m.active);
   const out = {
-    group: { code: g.code, name: g.name, date: g.event_date, budget: g.budget, currency: g.currency, place: g.place, status: g.status, avoidLast: !!g.avoid_last, round: g.round },
+    group: { code: g.code, name: g.name, date: g.event_date, budget: g.budget, currency: g.currency, place: g.place, status: g.status, avoidLast: !!g.avoid_last, round: g.round, lock: lockDay(g), locked: isLocked(g) },
     me: { id: me.id, name: me.name, avatar: me.avatar, photo: me.photo, admin, sizes: me.sizes, dislikes: me.dislikes, lastYear: last[0]?.receiver_id || null, wishes },
     members: active.map(m => ({ id: m.id, name: m.name, avatar: m.avatar, photo: m.photo, list: m.wc, admin: !!m.is_admin, waiting: g.status === 'drawn' && !m.drawn, ...(admin ? { wishes: m.wc > 0, revealed: !!m.revealed } : {}) })),
     exclusions: admin ? ex.map(e => [e.a, e.b]) : undefined,
@@ -214,7 +221,7 @@ const open = {
     const m = await newMember(db, g, b.me || {}, true);
     await limit(db, req, 'create', 15);
     await db.batch([
-      db.prepare('INSERT INTO groups(id,code,name,event_date,budget,currency,place,version,created_at) VALUES(?,?,?,?,?,?,?,?,?)').bind(g.id, g.code, f.name, date, f.budget, f.currency, f.place, id(), Date.now()),
+      db.prepare('INSERT INTO groups(id,code,name,event_date,budget,currency,place,version,created_at,started) VALUES(?,?,?,?,?,?,?,?,?,?)').bind(g.id, g.code, f.name, date, f.budget, f.currency, f.place, id(), Date.now(), today()),
       m.stmt, event(db, g.id, `${m.name} a creat grupul.`)]);
     return { token: await session(db, m.mid), id: m.mid, code: g.code, group: f.name };
   },
@@ -286,7 +293,8 @@ const member = {
   async 'PUT profile'({ db, me, g, b }) {
     const name = b.name === undefined ? me.name : str(b.name, 30, 'Numele tău', true), key = nameKey(name);
     if (!key) throw new Err('Alege un nume cu litere.');
-    const sizes = str(b.sizes, 200, 'Mărimi'), dislikes = str(b.dislikes, 500, 'Ce nu îți dorești');
+    const sizes = b.sizes === undefined ? me.sizes : str(b.sizes, 200, 'Mărimi'), dislikes = b.dislikes === undefined ? me.dislikes : str(b.dislikes, 500, 'Ce nu îți dorești');
+    if (sizes !== me.sizes || dislikes !== me.dislikes) openLists(g);
     const s = [db.prepare('UPDATE members SET name=?,name_key=?,avatar=?,sizes=?,dislikes=? WHERE id=?').bind(name, key, avatarOf(b.avatar), sizes, dislikes, me.id)];
     const pic = b.photo ? photoRow(db, me, b.photo) : null;
     if (pic || b.removePhoto) {
@@ -326,6 +334,7 @@ const member = {
     return { key: `${exp}.${await unlockMac(db, req, me, exp)}`, exp };
   },
   async 'POST wish'({ db, me, g, b }) {
+    openLists(g);
     const f = wishFields(b);
     const n = await db.prepare('SELECT COUNT(*) n FROM wishes WHERE member_id=?').bind(me.id).first('n');
     need(n < 30, 'Poți avea cel mult 30 de dorințe.');
@@ -334,6 +343,7 @@ const member = {
     await wishPing(db, me, g);
   },
   async 'PUT wish'({ db, me, g, b, arg }) {
+    openLists(g);
     const f = wishFields(b), old = await db.prepare('SELECT * FROM wishes WHERE id=? AND member_id=?').bind(arg, me.id).first();
     if (!old) throw new Err('Dorința nu mai există.', 404);
     const photo = b.photo ? await savePhoto(db, me, b.photo) : b.removePhoto ? null : old.photo;
@@ -341,7 +351,8 @@ const member = {
     if (old.photo && old.photo !== photo) s.push(db.prepare('DELETE FROM photos WHERE id=?').bind(old.photo));
     await db.batch(s); await wishPing(db, me, g);
   },
-  async 'DELETE wish'({ db, me, arg }) {
+  async 'DELETE wish'({ db, me, g, arg }) {
+    openLists(g);
     await db.batch([db.prepare('DELETE FROM photos WHERE id=(SELECT photo FROM wishes WHERE id=? AND member_id=?)').bind(arg, me.id), db.prepare('DELETE FROM wishes WHERE id=? AND member_id=?').bind(arg, me.id)]);
   },
   async 'POST message'({ db, me, g, b, unlocked }) {
@@ -454,7 +465,7 @@ const admin = {
       db.prepare(`DELETE FROM last_year WHERE group_id=? AND ${guard}`).bind(g.id, g.id, v),
       db.prepare(`INSERT INTO last_year SELECT a.group_id,a.giver_id,a.receiver_id,1 FROM assignments a JOIN members x ON x.id=a.giver_id AND x.active=1 JOIN members y ON y.id=a.receiver_id AND y.active=1 WHERE a.group_id=? AND ${guard}`).bind(g.id, g.id, v),
       ...clearRound(db, g, v),
-      db.prepare('UPDATE groups SET event_date=?,round=round+1 WHERE id=? AND version=?').bind(date, g.id, v),
+      db.prepare('UPDATE groups SET event_date=?,started=?,round=round+1 WHERE id=? AND version=?').bind(date, today(), g.id, v),
       db.prepare(`INSERT INTO events(group_id,text,at) SELECT ?,?,? WHERE ${guard}`).bind(g.id, 'A început o rundă nouă. Actualizați-vă listele!', Date.now(), g.id, v)]);
     await notifyAll(db, g.id, g.name, 'A început o rundă nouă de Moș Secret. Actualizează-ți lista!', link(g)).run();
   },
@@ -497,9 +508,12 @@ export async function reminders(db, now = new Date()) {
   const p = Object.fromEntries(new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Bucharest', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', hourCycle: 'h23' }).formatToParts(now).map(x => [x.type, x.value]));
   if (+p.hour < 10 || +p.hour >= 20) return;
   const day = `${p.year}-${p.month}-${p.day}`, plus = n => new Date(Date.parse(day) + n * DAY).toISOString().slice(0, 10);
+  const empty = 'NOT EXISTS(SELECT 1 FROM wishes w WHERE w.member_id=m.id)', closing = [`${p.year}-12-01`, `${+p.year + 1}-01-31`];
   const kinds = [ // kind, status, from, to, who, text
+    ...(p.month === '11' && +p.day >= 24 && +p.day < 30 ? ['open', 'drawn'].map(s => ['empty', s, ...closing, empty, 'Lista ta e goală, iar pe 1 decembrie se închide. Scrie ce îți dorești!']) : []),
+    ...(p.month === '11' && p.day === '30' ? ['open', 'drawn'].map(s => ['close', s, ...closing, '1=1', 'Ultima zi pentru liste! La miezul nopții se închid și nu se mai pot schimba.']) : []),
     ['draw', 'open', day, plus(14), 'm.is_admin=1', 'Se apropie data și încă nu ați făcut extragerea.'],
-    ['wish', 'drawn', plus(2), plus(14), 'NOT EXISTS(SELECT 1 FROM wishes w WHERE w.member_id=m.id)', 'Lista ta e goală. Ajută-ți Moșul secret cu o idee!'],
+    ['wish', 'drawn', plus(2), plus(14), empty, 'Lista ta e goală. Ajută-ți Moșul secret cu o idee!'],
     ['gift', 'drawn', plus(2), plus(7), "EXISTS(SELECT 1 FROM assignments a WHERE a.giver_id=m.id AND a.gift_status IN ('none','idea'))", 'Mai e cel mult o săptămână. Ai cumpărat cadoul?'],
     ['eve', 'drawn', plus(1), plus(1), '1=1', 'Mâine e schimbul de cadouri! 🎁'],
     ['finale', 'drawn', plus(-7), day, 'm.is_admin=1', 'Când ați dat toate cadourile, pornește marea dezvăluire.'],
@@ -507,8 +521,9 @@ export async function reminders(db, now = new Date()) {
   for (const [kind, status, from, to, who, text] of kinds) {
     const g = await db.prepare("SELECT * FROM groups g WHERE status=? AND event_date BETWEEN ? AND ? AND NOT EXISTS(SELECT 1 FROM reminders r WHERE r.group_id=g.id AND r.kind=?||g.event_date) LIMIT 1").bind(status, from, to, kind).first();
     if (!g) continue;
+    const quiet = kind === 'wish' && isLocked(g, day); // nobody can fill a list that is closed
     await db.batch([db.prepare('INSERT OR IGNORE INTO reminders VALUES(?,?)').bind(g.id, kind + g.event_date),
-      db.prepare(`INSERT INTO outbox(member_id,title,body,url) SELECT m.id,?,?,? FROM members m WHERE m.group_id=? AND m.active=1 AND ${who} AND EXISTS(SELECT 1 FROM subs WHERE member_id=m.id)`).bind(g.name, text, link(g), g.id)]);
+      db.prepare(`INSERT INTO outbox(member_id,title,body,url) SELECT m.id,?,?,? FROM members m WHERE m.group_id=? AND m.active=1 AND ${quiet ? '1=0' : who} AND EXISTS(SELECT 1 FROM subs WHERE member_id=m.id)`).bind(g.name, text, link(g), g.id)]);
   }
 }
 
@@ -551,7 +566,7 @@ export default {
       }
       if (url.pathname === '/manifest.webmanifest') {
         const g = cleanCode(url.searchParams.get('g'));
-        return new Response(JSON.stringify({ id: '/', name: 'Moșul Secret', short_name: 'Moșul Secret', lang: 'ro', start_url: g ? '/?g=' + g : '/', scope: '/', display: 'standalone', background_color: '#12382c', theme_color: '#12382c',
+        return new Response(JSON.stringify({ id: '/', name: 'Moșul Secret', short_name: 'Moșul Secret', lang: 'ro', start_url: g ? '/?g=' + g : '/', scope: '/', display: 'standalone', background_color: '#0e1d42', theme_color: '#0a1533',
           icons: [{ src: '/icon-192.png', sizes: '192x192', type: 'image/png' }, { src: '/icon-512.png', sizes: '512x512', type: 'image/png' }, { src: '/icon-mask.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' }] }), { headers: { 'content-type': 'application/manifest+json', 'cache-control': 'no-cache' } });
       }
       return env.ASSETS.fetch(req);
