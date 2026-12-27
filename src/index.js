@@ -437,10 +437,10 @@ const admin = {
   },
   async 'POST include'({ db, g }) { need(g.status === 'drawn', 'Extragerea nu a avut loc încă.'); await repair(db, g, null); },
   async 'POST cancel'({ db, g }) {
-    need(g.status === 'drawn', 'Nu există o extragere de anulat.');
+    need(g.status !== 'open', 'Nu există o extragere de resetat.');
     await commit(db, g, 'open', v => [...clearRound(db, g, v),
-      db.prepare(`INSERT INTO events(group_id,text,at) SELECT ?,?,? WHERE ${guard}`).bind(g.id, 'Extragerea a fost anulată.', Date.now(), g.id, v),
-      db.prepare(`INSERT INTO outbox(member_id,title,body,url) SELECT id,?,?,? FROM members m WHERE group_id=? AND active=1 AND EXISTS(SELECT 1 FROM subs WHERE member_id=m.id) AND ${guard}`).bind(g.name, 'Extragerea a fost anulată. Urmează una nouă.', link(g), g.id, g.id, v)]);
+      db.prepare(`INSERT INTO events(group_id,text,at) SELECT ?,?,? WHERE ${guard}`).bind(g.id, 'Extragerea a fost resetată. Listele au rămas.', Date.now(), g.id, v),
+      db.prepare(`INSERT INTO outbox(member_id,title,body,url) SELECT id,?,?,? FROM members m WHERE group_id=? AND active=1 AND EXISTS(SELECT 1 FROM subs WHERE member_id=m.id) AND ${guard}`).bind(g.name, 'Extragerea a fost resetată. Urmează una nouă, iar lista ta a rămas.', link(g), g.id, g.id, v)]);
   },
   async 'POST remove'({ db, me, g, b }) { if (b.id === me.id) throw new Err('Folosește „Ieși din grup”.'); await removeMember(db, g, await target(db, g, b.id)); },
   async 'POST promote'({ db, g, b }) { const m = await target(db, g, b.id); await db.batch([db.prepare('UPDATE members SET is_admin=1 WHERE id=?').bind(m.id), event(db, g.id, `${m.name} este acum organizator.`)]); },

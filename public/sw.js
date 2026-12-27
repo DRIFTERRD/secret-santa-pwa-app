@@ -1,4 +1,4 @@
-const C = 'mosul-7', SHELL = ['/', '/app.js', '/style.css', '/icon-192.png', '/fonts/baloo-2-latin-wght-normal.woff2', '/fonts/baloo-2-latin-ext-wght-normal.woff2', '/img/cap.svg', '/img/brazi.svg',
+const C = 'mosul-8', SHELL = ['/', '/app.js', '/style.css', '/icon-192.png', '/fonts/baloo-2-latin-wght-normal.woff2', '/fonts/baloo-2-latin-ext-wght-normal.woff2', '/img/cap.svg', '/img/brazi.svg',
   ...['acadea', 'caciula', 'cadou', 'clopotei', 'coronita', 'felicitare', 'glob', 'globzapada', 'ilice', 'soseta', 'stea', 'turta'].map(x => `/img/${x}.png`)];
 self.addEventListener('install', e => e.waitUntil(caches.open(C).then(c => c.addAll(SHELL)).then(() => self.skipWaiting())));
 self.addEventListener('activate', e => e.waitUntil(caches.keys().then(k => Promise.all(k.filter(x => x !== C && x !== 'poze').map(x => caches.delete(x)))).then(() => self.clients.claim())));

@@ -117,6 +117,8 @@ const T = {
     await call('DELETE', 'wish/' + w.id, null, b.token); s = await st(a); assert.equal(s.match.ticks[w.id], w.title); assert.equal(s.match.person.wishes.length, 1);
     s = await call('PUT', 'tick', { id: w.id, on: false }, a.token); assert.deepEqual(s.match.ticks, {});
     await call('PUT', 'tick', { id: 'alt', on: true }, a.token); await call('POST', 'admin/cancel', {}, a.token); await call('POST', 'admin/draw', {}, a.token); assert.deepEqual((await call('POST', 'reveal', {}, a.token)).match.ticks, {});
+    await assert.rejects(call('POST', 'admin/cancel', {}, P[1].token)); const had = (await call('POST', 'admin/finale', {}, a.token)).members.map(m => [m.id, m.list]).sort(); const z = await call('POST', 'admin/cancel', {}, a.token);
+    assert.equal(z.group.status, 'open'); assert.equal(z.members.length, 5); assert.equal(z.match, null); assert.ok(had.some(x => x[1] > 0)); assert.deepEqual(z.members.map(m => [m.id, m.list]).sort(), had); await assert.rejects(call('POST', 'admin/cancel', {}, a.token)); assert.equal((await call('POST', 'admin/draw', {}, a.token)).group.status, 'drawn');
   },
   async 'two draws at once give one result'() {
     const P = await make(5); const r = await Promise.all([1, 2, 3].map(() => fetch(B + '/api/admin/draw', { method: 'POST', body: '{}', headers: { authorization: 'Bearer ' + P[0].token } }).then(r => r.status)));
